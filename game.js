@@ -1,4 +1,4 @@
-/* Flail Storm — original arena survival game. All code, art and sound are generated procedurally. */
+/* Flailnaut — original arena survival game. All code, art and sound are generated procedurally. */
 (() => {
   'use strict';
 
@@ -1016,8 +1016,8 @@
     const s = Math.min(W / 7, H / 7.5);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     font(s * 1.05, 900);
-    ctx.fillStyle = '#a8631a'; ctx.fillText('FLAIL', W / 2 + 4, H * 0.17 + 5); ctx.fillText('STORM', W / 2 + 4, H * 0.17 + s * 1.0 + 5);
-    ctx.fillStyle = '#ffd25a'; ctx.fillText('FLAIL', W / 2, H * 0.17); ctx.fillStyle = '#3ff2d0'; ctx.fillText('STORM', W / 2, H * 0.17 + s * 1.0);
+    ctx.fillStyle = '#a8631a'; ctx.fillText('FLAIL', W / 2 + 4, H * 0.17 + 5); ctx.fillText('NAUT', W / 2 + 4, H * 0.17 + s * 1.0 + 5);
+    ctx.fillStyle = '#ffd25a'; ctx.fillText('FLAIL', W / 2, H * 0.17); ctx.fillStyle = '#3ff2d0'; ctx.fillText('NAUT', W / 2, H * 0.17 + s * 1.0);
     font(Math.max(13, s * 0.22), 700); ctx.fillStyle = 'rgba(255,255,255,0.8)';
     ctx.fillText('Swing the ball. Smash the swarm. Beat the Titan.', W / 2, H * 0.17 + s * 1.75);
     if (mode === 'menu') {
