@@ -789,10 +789,25 @@
     return { vw, vh };
   }
 
+  let A3D = null;
+  function ensure3D() { if (A3D === null) { A3D = false; try { const c3 = document.getElementById('g3'); A3D = !!(c3 && window.Arena3D && !/[?&]flat/.test(location.search) && window.Arena3D.init(c3)); if (!A3D && c3) c3.style.display = 'none'; } catch (e) { A3D = false; } } return A3D; }
+  function frame3D(o) { if (!ensure3D()) return false; try { return !!window.Arena3D.frame(o); } catch (e) { console.error(e); A3D = false; const c3 = document.getElementById('g3'); if (c3) c3.style.display = 'none'; return false; } }
   function render() {
     buttons = [];
     if (mode === 'menu' || mode === 'shop') { renderMenu(); return; }
     const P = R.P;
+    if (frame3D({ w: W, h: H, dpr: DPR, Z, cam, t: R.t, P, flails: R.flails, ballR: S.ballR, zap: !!(R.up && R.up.static), enemies: enemies.act, pickups: pickups.act, bullets: bullets.act, parts: parts.act, rings: rings.act, sparks: R.up.sparks ? { n: R.up.sparks, ang: R.sparkAng, r: 62 + S.ballR } : null, playing: mode === 'play' })) {
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+      const [px, py] = window.Arena3D.project(P.x, P.y, P.r * 2.2);
+      if (P.hp < P.maxHp) { const [hx, hy] = window.Arena3D.project(P.x, P.y, 0); ctx.fillStyle = 'rgba(0,0,0,0.55)'; rr(hx - 24, hy + 14 * Z, 48, 7, 3); ctx.fill(); ctx.fillStyle = P.hp / P.maxHp < 0.3 ? '#ff4d6d' : '#7cf06b'; rr(hx - 24, hy + 14 * Z, 48 * P.hp / P.maxHp, 7, 3); ctx.fill(); }
+      if (R.hint > 0) {
+        ctx.globalAlpha = Math.min(1, R.hint); font(18 * Math.min(1.2, Z), 800); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillText('Keep moving to swing the ball!', px + 1, py - 30 + 1); ctx.fillStyle = '#fff'; ctx.fillText('Keep moving to swing the ball!', px, py - 30);
+        font(14 * Math.min(1.2, Z), 700); ctx.fillStyle = '#ffd25a'; ctx.fillText(matchMedia('(pointer:coarse)').matches ? 'Drag anywhere to move' : 'WASD / arrows, or drag with the mouse', px, py - 8); ctx.globalAlpha = 1;
+      }
+      if (!window.__ffNoHud) renderHUD();
+      return;
+    }
     const { vw, vh } = drawWorld(cam.x, cam.y, cam.shake);
     const inView = (x, y, r) => Math.abs(x - cam.x) < vw + r && Math.abs(y - cam.y) < vh + r;
     // pickups
@@ -1006,11 +1021,13 @@
     const t = demo.t;
     demo.x = Math.sin(t * 0.9) * 160; demo.y = Math.sin(t * 1.8) * 70;
     stepFlail(demo.flail, demo.x, demo.y, 130, 15, 1 / 60);
+    const dP = { x: demo.x, y: demo.y, r: 15, inv: 0, face: Math.atan2(Math.cos(t * 1.8) * 126, Math.cos(t * 0.9) * 144), hp: 1, maxHp: 1, hurtT: 0 };
+    if (frame3D({ w: W, h: H, dpr: DPR, Z, cam: { x: 0, y: 0, shake: 0 }, t, P: dP, flails: [demo.flail], ballR: 15, zap: false, enemies: [], pickups: [], bullets: [], parts: [], rings: [], sparks: null, playing: false })) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H); } else {
     drawWorld(0, 0, 0);
     const save = R; if (!R) R = { t, up: {}, P: { x: demo.x, y: demo.y } };
     drawPlayer({ x: demo.x, y: demo.y, r: 15, inv: 0, face: Math.atan2(Math.cos(t * 1.8) * 126, Math.cos(t * 0.9) * 144), hp: 1, maxHp: 1, hurtT: 0 });
     const S0 = S; S = { ballR: 15 }; drawFlail(demo.flail, 1); S = S0;
-    R = save;
+    R = save; }
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.fillStyle = 'rgba(13,11,30,0.35)'; ctx.fillRect(0, 0, W, H);
     const s = Math.min(W / 7, H / 7.5);
@@ -1028,6 +1045,7 @@
       if (meta.best > 0) ctx.fillText('Best: ' + fmtT(meta.best) + '   ·   Most kills: ' + meta.bestKills + (meta.wins ? '   ·   Titans: ' + meta.wins : ''), W / 2, H * 0.62 + bh * 2.65);
       const bs = Math.max(36, U * 7.5), pad = Math.max(10, U * 2);
       iconBtn('sound', W - pad - bs, pad, bs, () => Sound.toggle());
+      if (A3D && window.Arena3D) { const gl = { auto: 'AUTO', low: 'LOW', med: 'MID', high: 'HIGH' }[window.Arena3D.gfx] || 'AUTO', gw = Math.max(130, U * 26); button('Graphics: ' + gl, W - pad - gw, H - pad - bs, gw, bs, () => { const Lq = ['auto', 'low', 'med', 'high']; window.Arena3D.setQ(Lq[(Lq.indexOf(window.Arena3D.gfx) + 1) % 4]); }, { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.36 }); }
     } else renderShop();
   }
 

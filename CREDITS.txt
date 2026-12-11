@@ -1,0 +1,2 @@
+three.js r128 — MIT License, (c) 2010-2021 three.js authors, https://threejs.org
+All 3D models in arena3d.js (hero, ball, monsters, arena, decorations) are generated in code (own work).
