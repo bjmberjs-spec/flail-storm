@@ -49,6 +49,7 @@
       shop_coins: { on: true, cooldownSec: 300, dailyLimit: 12 },   // free coins in the upgrade shop
       reroll: { on: true, cooldownSec: 0, dailyLimit: 0 },          // new power choices, 1 per run
       daily_x2: { on: true, cooldownSec: 0, dailyLimit: 1 },        // daily gift x2
+      try_hero: { on: true, cooldownSec: 180, dailyLimit: 10 },     // play one run with a hero you don't own yet
       between_runs: { on: true }                                    // interstitial only on PLAY AGAIN
     }
   });
@@ -136,7 +137,7 @@
     { id: 'xp', name: 'Wisdom', desc: '+8% experience', max: 8, base: 30 }
   ];
   const permCost = (p, lv) => Math.round(p.base * Math.pow(1.55, lv));
-  const meta = Object.assign({ coins: 0, best: 0, bestKills: 0, runs: 0, wins: 0, perm: {}, arena: 0, open: 1, beat: [], kills: 0, time: 0, ach: {}, bossKills: 0 }, store.get('meta', {}));
+  const meta = Object.assign({ coins: 0, best: 0, bestKills: 0, runs: 0, wins: 0, perm: {}, arena: 0, open: 1, beat: [], kills: 0, time: 0, ach: {}, bossKills: 0, heroes: { bolt: 1 }, hero: 'bolt', balls: { iron: 1 }, ball: 'iron', tryHero: '' }, store.get('meta', {}));
   if (meta.wins > 0 && meta.open < 2) meta.open = 2;   // migration: an old Titan win opens arena 2
   if (!Array.isArray(meta.beat)) meta.beat = [];
   if (meta.wins > 0 && !meta.beat[0]) meta.beat[0] = 1;
@@ -194,6 +195,38 @@
       th: { id: 5, bg: 0x05040f, out: 0x0c0a20, f: ['#1a1a3a', '#22224a', '#16163a', 'rgba(120,220,255,0.35)'], edgeH: 0.5, crys: [0xfff08a, 0x8ae8ff, 0xd08aff], rock: 0x30304a, sky: 0xc8d8ff, gnd: 0x10102a, boss: 0xffd25a, dec: 'crystal' } }
   ];
   let ARN = ARENAS[0], curET = ET;
+
+  // ---------- Collection: heroes (skins with a small bonus) and wrecking balls, each with ★1–5 ----------
+  // bonus kinds: hp, spd, mag, coin, dmg, xp, armor (less damage taken), regen (HP/s)
+  const HEROES = [
+    ['bolt', 'Bolt', 0x3ff2d0, 0x0e6b62, '', 0, null, 0, 0], ['pip', 'Pip', 0xff8ab0, 0xa03a60, 'ears', 0xffd0e0, 'spd', 0.08, 300],
+    ['rocco', 'Rocco', 0xffb43a, 0x8a5010, 'cap', 0xff5a3a, 'hp', 0.10, 500], ['mint', 'Mint', 0x8affc0, 0x2a8a5a, 'leaf', 0x3ad07a, 'regen', 0.4, 800],
+    ['sky', 'Sky', 0x6ac8ff, 0x1f5a8a, 'cap', 0xff5a5a, 'mag', 0.12, 1000], ['nugget', 'Nugget', 0xffd25a, 0x8a6010, 'cap', 0x6a3aff, 'coin', 0.10, 1500],
+    ['grape', 'Grape', 0xa86aff, 0x4a2a8a, 'horns', 0xfff0c0, 'dmg', 0.08, 2000], ['coco', 'Coco', 0xa8784a, 0x5a3a20, 'ears', 0xffc0a0, 'xp', 0.10, 2500],
+    ['frosty', 'Frosty', 0xd8f0ff, 0x6a9ac8, 'cap', 0x3a8aff, 'armor', 0.08, 3500], ['ember', 'Ember', 0xff6a3a, 0x8a2a10, 'horns', 0xffd25a, 'dmg', 0.12, 5000],
+    ['bubbles', 'Bubbles', 0x7ae8ff, 0x2a8aa8, 'halo', 0xfff08a, 'hp', 0.15, 6000], ['sprout', 'Sprout', 0x6ad04a, 0x2a6a1a, 'leaf', 0xff8ab0, 'regen', 0.7, 7500],
+    ['zip', 'Zip', 0xfff06a, 0xa88a10, 'ears', 0xffa03a, 'spd', 0.14, 9000], ['penny', 'Penny', 0xffc0d8, 0xc0608a, 'crown', 0xffd25a, 'coin', 0.20, 12000],
+    ['shadow', 'Shadow', 0x6a6a9a, 0x2a2a3a, 'horns', 0xff3df0, 'dmg', 0.15, 15000], ['sage', 'Sage', 0xc0a0ff, 0x6a4aa8, 'halo', 0xfff08a, 'xp', 0.20, 18000],
+    ['tank', 'Tank', 0x8a9aa8, 0x3a4a58, 'cap', 0xffd25a, 'armor', 0.14, 22000], ['magnetta', 'Magnetta', 0xff5a8a, 0x8a1a3a, 'ears', 0xd8d4f0, 'mag', 0.25, 26000],
+    ['woodsy', 'Woodsy', 0x3a8a3a, 0x5a3a1a, 'leaf', 0xa8e070, 'regen', 1.0, -1], ['sandy', 'Sandy', 0xe8c070, 0x8a6a30, 'cap', 0x3aa0ff, 'spd', 0.18, -2],
+    ['glacia', 'Glacia', 0xbfe8ff, 0x5a8ac0, 'crown', 0x8fd0ff, 'armor', 0.18, -3], ['magma', 'Magma', 0xff4a2a, 0x5a1008, 'horns', 0xffd25a, 'dmg', 0.22, -4],
+    ['astro', 'Astro', 0xfff0c0, 0x8a7a40, 'halo', 0x8ae8ff, 'coin', 0.30, -5]
+  ].map(a => ({ id: a[0], name: a[1], body: a[2], belt: a[3], acc: a[4], accCol: a[5], kind: a[6], val: a[7], price: a[8] }));
+  const BALLS = [
+    ['iron', 'Iron Ball', 0x8a86a8, 0xd8d4f0, 0, null, 0, 0], ['copper', 'Copper Ball', 0xc87a4a, 0xffc8a0, 0, 'dmg', 0.08, 400],
+    ['bouncy', 'Bouncy Ball', 0xff6ab0, 0xffd0e8, 0, 'size', 0.12, 800], ['reach', 'Long Arm', 0x6a8aff, 0xc8d4ff, 0, 'chain', 0.12, 1200],
+    ['gold', 'Gold Ball', 0xffd25a, 0xfff0c0, 0xffd25a, 'coin', 0.12, 2000], ['ruby', 'Ruby Ball', 0xff3a5a, 0xffc0c8, 0xff3a5a, 'dmg', 0.15, 3500],
+    ['emerald', 'Emerald Ball', 0x3ad07a, 0xc0ffd8, 0x3ad07a, 'size', 0.18, 5000], ['comet', 'Comet Ball', 0x8ae8ff, 0xffffff, 0x8ae8ff, 'chain', 0.20, 7000],
+    ['lava', 'Lava Ball', 0xff6a1a, 0xffd25a, 0xff6a1a, 'dmg', 0.22, 10000], ['frost', 'Frost Ball', 0xbfe8ff, 0xffffff, 0xbfe8ff, 'size', 0.25, 14000],
+    ['star', 'Star Ball', 0xfff08a, 0xffffff, 0xfff08a, 'coin', 0.25, 20000], ['crusher', 'Titan Crusher', 0xff3df0, 0xffd25a, 0xff3df0, 'dmg', 0.35, -10]
+  ].map(a => ({ id: a[0], name: a[1], ball: a[2], spike: a[3], glow: a[4], kind: a[5], val: a[6], price: a[7] }));
+  const KIND_TXT = { hp: '% max HP', spd: '% speed', mag: '% pickup range', coin: '% coins', dmg: '% smash damage', xp: '% experience', armor: '% less damage', regen: ' HP per second', size: '% ball size', chain: '% chain length' };
+  const bonusTxt = (it, st) => it.kind ? '+' + (it.kind === 'regen' ? (it.val * starK(st)).toFixed(1) : Math.round(it.val * starK(st) * 100)) + KIND_TXT[it.kind] : 'No bonus — a true classic';
+  const starK = (st) => 1 + 0.25 * (Math.max(1, st) - 1);
+  const starCost = (it, st) => Math.round((it.price > 0 ? it.price * 0.5 : 400) * st);
+  const lockTxt = (it) => it.price === -10 ? 'Beat 10 Titans' : it.price < 0 ? 'Beat the Titan in ' + ARENAS[-it.price].name : '';
+  const unlockedFree = (it) => it.price === -10 ? meta.wins >= 10 : it.price < 0 ? !!meta.beat[-it.price] : false;
+
   function arenaET(A) {
     const o = {};
     for (const k in ET) { const d = ET[k]; o[k] = Object.assign({}, d, { hp: d.hp * (k === 'boss' ? A.boss : A.hp), dmg: d.dmg * A.dmg, spd: d.spd * A.spd }); }
@@ -261,30 +294,41 @@
   function newRun() {
     enemies.clear(); pickups.clear(); bullets.clear(); parts.clear(); rings.clear();
     meta.arena = Math.max(0, Math.min(meta.open - 1, meta.arena || 0)); ARN = ARENAS[meta.arena]; curET = arenaET(ARN);
-    const pm = meta.perm;
+    runHero = meta.tryHero ? HEROES.find(h => h.id === meta.tryHero) || null : null; if (meta.tryHero) { meta.tryHero = ''; saveMeta(); }
+    const pm = meta.perm, hpM = 1 + bon('hp');
     R = {
       t: 0, kills: 0, coins: 0, level: 1, xp: 0, need: 5, pending: 0, boss: null, bossDone: false,
       spawnAcc: 0, nextRing: 60, hitstop: 0, hint: 9,
       up: {}, sparkAng: 0,
-      P: { x: 0, y: 0, vx: 0, vy: 0, r: 15, hp: 100 + pm.hp * 15, maxHp: 100 + pm.hp * 15, inv: 0, face: 0, hurtT: 0 },
+      P: { x: 0, y: 0, vx: 0, vy: 0, r: 15, hp: Math.round((100 + pm.hp * 15) * hpM), maxHp: Math.round((100 + pm.hp * 15) * hpM), inv: 0, face: 0, hurtT: 0 },
       flails: []
     };
     UP.forEach(u => R.up[u.id] = 0);
     rebuildFlails();
     cam.x = 0; cam.y = 0; cam.shake = 0;
   }
+  let runHero = null, runBall = null;
+  function curHero() { return runHero || HEROES.find(h => h.id === meta.hero) || HEROES[0]; }
+  function curBall() { return runBall || BALLS.find(b => b.id === meta.ball) || BALLS[0]; }
+  function bon(kind) {
+    let v = 0; const h = curHero(), b = curBall();
+    if (h.kind === kind) v += h.val * starK(meta.heroes[h.id] || 1);
+    if (b.kind === kind) v += b.val * starK(meta.balls[b.id] || 1);
+    return v;
+  }
+  const lookOf = () => { const h = curHero(), b = curBall(); return { body: h.body, belt: h.belt, acc: h.acc, accCol: h.accCol, ball: b.ball, spike: b.spike, ballGlow: b.glow }; };
   function stats() {
     const u = R.up, pm = meta.perm;
     return {
-      dmg: 16 * Math.pow(1.3, u.heavy) * (1 + pm.dmg * 0.1),
-      len: 120 * (1 + u.chain * 0.18),
-      ballR: 15 * (1 + u.size * 0.18),
-      speed: 255 * (1 + u.swift * 0.1) * (1 + pm.spd * 0.05),
-      magnet: 110 * (1 + u.magnet * 0.45) * (1 + pm.mag * 0.15),
-      armor: Math.pow(0.88, u.armor),
-      regen: u.regen * 0.6,
-      xpMul: 1 + pm.xp * 0.08,
-      coinMul: 1 + pm.mag * 0.15
+      dmg: 16 * Math.pow(1.3, u.heavy) * (1 + pm.dmg * 0.1) * (1 + bon('dmg')),
+      len: 120 * (1 + u.chain * 0.18) * (1 + bon('chain')),
+      ballR: 15 * (1 + u.size * 0.18) * (1 + bon('size')),
+      speed: 255 * (1 + u.swift * 0.1) * (1 + pm.spd * 0.05) * (1 + bon('spd')),
+      magnet: 110 * (1 + u.magnet * 0.45) * (1 + pm.mag * 0.15) * (1 + bon('mag')),
+      armor: Math.pow(0.88, u.armor) * (1 - Math.min(0.5, bon('armor'))),
+      regen: u.regen * 0.6 + bon('regen'),
+      xpMul: (1 + pm.xp * 0.08) * (1 + bon('xp')),
+      coinMul: (1 + pm.mag * 0.15) * (1 + bon('coin'))
     };
   }
   let S = null;
@@ -620,7 +664,7 @@
   // ---------- Modes ----------
   function setMode(m) {
     const wasPlay = mode === 'play';
-    mode = m;
+    mode = m; if (m === 'menu' || m === 'shop' || m === 'collect') runHero = null;
     if (m === 'play' && !wasPlay) Platform.gameplayStart();
     if (m !== 'play' && wasPlay) Platform.gameplayStop();
     input.jActive = false; input.id = null;
@@ -676,7 +720,9 @@
     ['a4', 'Hot Feet', 'Open Lava Rocks', () => meta.open >= 5, 800], ['a5', 'Star Sailor', 'Open Star Station', () => meta.open >= 6, 1500], ['a6', 'Master of Arenas', 'Beat the Titan in Star Station', () => !!meta.beat[5], 4000],
     ['p1', 'Getting Stronger', 'Buy 10 upgrade levels', () => PERM.reduce((a, q) => a + meta.perm[q.id], 0) >= 10, 150], ['p2', 'Fully Loaded', 'Buy 30 upgrade levels', () => PERM.reduce((a, q) => a + meta.perm[q.id], 0) >= 30, 800],
     ['g1', 'Regular', 'Play 10 runs', () => meta.runs >= 10, 80], ['g2', 'Arena Fan', 'Play 50 runs', () => meta.runs >= 50, 300], ['g3', 'Lifer', 'Play 200 runs', () => meta.runs >= 200, 1000],
-    ['h1', 'Marathon', 'Play 1 hour in total', () => meta.time >= 3600, 400]
+    ['h1', 'Marathon', 'Play 1 hour in total', () => meta.time >= 3600, 400],
+    ['c1', 'New Friend', 'Unlock a new hero', () => Object.keys(meta.heroes).length >= 2, 100], ['c2', 'Crew of Ten', 'Unlock 10 heroes', () => Object.keys(meta.heroes).length >= 10, 1500],
+    ['c3', 'Ball Collector', 'Unlock 6 balls', () => Object.keys(meta.balls).length >= 6, 1000], ['c4', 'Shiny Star', 'Get any hero or ball to ★5', () => Object.values(meta.heroes).concat(Object.values(meta.balls)).some(v => v >= 5), 800]
   ];
   let achNew = 0, achScroll = 0;
   function checkAch() {
@@ -912,9 +958,9 @@
   function render() { render0(); drawNote(); }
   function render0() {
     buttons = [];
-    if (mode === 'menu' || mode === 'shop' || mode === 'awards') { renderMenu(); return; }
+    if (mode === 'menu' || mode === 'shop' || mode === 'awards' || mode === 'collect') { renderMenu(); return; }
     const P = R.P;
-    if (frame3D({ theme: ARN.th, w: W, h: H, dpr: DPR, Z, cam, t: R.t, P, flails: R.flails, ballR: S.ballR, zap: !!(R.up && R.up.static), enemies: enemies.act, pickups: pickups.act, bullets: bullets.act, parts: parts.act, rings: rings.act, sparks: R.up.sparks ? { n: R.up.sparks, ang: R.sparkAng, r: 62 + S.ballR } : null, playing: mode === 'play' })) {
+    if (frame3D({ look: lookOf(), theme: ARN.th, w: W, h: H, dpr: DPR, Z, cam, t: R.t, P, flails: R.flails, ballR: S.ballR, zap: !!(R.up && R.up.static), enemies: enemies.act, pickups: pickups.act, bullets: bullets.act, parts: parts.act, rings: rings.act, sparks: R.up.sparks ? { n: R.up.sparks, ang: R.sparkAng, r: 62 + S.ballR } : null, playing: mode === 'play' })) {
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
       const [px, py] = window.Arena3D.project(P.x, P.y, P.r * 2.2);
       if (P.hp < P.maxHp) { const [hx, hy] = window.Arena3D.project(P.x, P.y, 0); ctx.fillStyle = 'rgba(0,0,0,0.55)'; rr(hx - 24, hy + 14 * Z, 48, 7, 3); ctx.fill(); ctx.fillStyle = P.hp / P.maxHp < 0.3 ? '#ff4d6d' : '#7cf06b'; rr(hx - 24, hy + 14 * Z, 48 * P.hp / P.maxHp, 7, 3); ctx.fill(); }
@@ -1152,7 +1198,7 @@
     demo.x = Math.sin(t * 0.9) * 160; demo.y = Math.sin(t * 1.8) * 70;
     stepFlail(demo.flail, demo.x, demo.y, 130, 15, 1 / 60);
     const dP = { x: demo.x, y: demo.y, r: 15, inv: 0, face: Math.atan2(Math.cos(t * 1.8) * 126, Math.cos(t * 0.9) * 144), hp: 1, maxHp: 1, hurtT: 0 };
-    if (frame3D({ theme: ARENAS[Math.min(meta.open - 1, meta.arena || 0)].th, w: W, h: H, dpr: DPR, Z, cam: { x: 0, y: 0, shake: 0 }, t, P: dP, flails: [demo.flail], ballR: 15, zap: false, enemies: [], pickups: [], bullets: [], parts: [], rings: [], sparks: null, playing: false })) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H); } else {
+    if (frame3D({ look: lookOf(), theme: ARENAS[Math.min(meta.open - 1, meta.arena || 0)].th, w: W, h: H, dpr: DPR, Z, cam: { x: 0, y: 0, shake: 0 }, t, P: dP, flails: [demo.flail], ballR: 15, zap: false, enemies: [], pickups: [], bullets: [], parts: [], rings: [], sparks: null, playing: false })) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H); } else {
     drawWorld(0, 0, 0);
     const save = R; if (!R) R = { t, up: {}, P: { x: demo.x, y: demo.y } };
     drawPlayer({ x: demo.x, y: demo.y, r: 15, inv: 0, face: Math.atan2(Math.cos(t * 1.8) * 126, Math.cos(t * 0.9) * 144), hp: 1, maxHp: 1, hurtT: 0 });
@@ -1178,18 +1224,72 @@
         const locked = ai + 1 >= meta.open;
         button(locked && ai + 1 < ARENAS.length ? '🔒' : '▶', (W + aw) / 2 + 6, ay + (ah - ab) / 2, ab, ab, () => { if (ai + 1 < meta.open) { meta.arena = ai + 1; saveMeta(); } else if (ai + 1 < ARENAS.length) say('Beat the Titan here to open ' + ARENAS[ai + 1].name, '#fff'); }, { off: ai + 1 >= ARENAS.length, fs: locked ? 0.4 : 0.5 }); }
       button('PLAY', (W - bw) / 2, H * 0.62, bw, bh, startRun, { fs: 0.5 });
-      button('UPGRADES  ● ' + meta.coins, (W - bw) / 2, H * 0.62 + bh * 1.3, bw * 0.62 - 4, bh * 0.85, () => setMode('shop'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.36 });
+      const bw3 = Math.min(W * 0.9, 420), bx3 = (W - bw3) / 2, by3 = H * 0.62 + bh * 1.3, bh3 = bh * 0.85;
+      button('UPGRADES', bx3, by3, bw3 * 0.42 - 4, bh3, () => setMode('shop'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.32 });
+      button('HEROES', bx3 + bw3 * 0.42 + 4, by3, bw3 * 0.32 - 8, bh3, () => { colScroll = 0; setMode('collect'); }, { col: '#3ff2d0', dark: '#0e6b62', tc: '#06302b', fs: 0.34 });
       const nAch = Object.keys(meta.ach).length;
-      button('🏆 ' + nAch + '/' + ACH.length, (W - bw) / 2 + bw * 0.62 + 4, H * 0.62 + bh * 1.3, bw * 0.38 - 4, bh * 0.85, () => { achScroll = 0; achNew = 0; setMode('awards'); }, { col: achNew ? '#ffd25a' : '#4b4f8a', dark: achNew ? '#a8631a' : '#2b2d55', tc: achNew ? '#2a1a05' : '#fff', fs: 0.36 });
+      button('🏆 ' + nAch + '/' + ACH.length, bx3 + bw3 * 0.74 + 4, by3, bw3 * 0.26 - 4,  bh3, () => { achScroll = 0; achNew = 0; setMode('awards'); }, { col: achNew ? '#ffd25a' : '#4b4f8a', dark: achNew ? '#a8631a' : '#2b2d55', tc: achNew ? '#2a1a05' : '#fff', fs: 0.36 });
       font(Math.max(13, U * 2.6), 700); ctx.fillStyle = 'rgba(255,255,255,0.65)';
       { const d = dailyCheck(), gw = Math.min(W * 0.7, 320), gh = Math.max(38, bh * 0.7), gy = H * 0.62 - gh * 1.35;
         if (!d.claimed) button('🎁 DAILY GIFT  +' + d.amt, (W - gw) / 2, gy, gw, gh, claimDaily, { col: '#7cf06b', dark: '#2f8f3a', fs: 0.38 });
         else if (!d.doubled && ADS.canShow('daily_x2')) button('▶ DOUBLE TODAY\'S GIFT  +' + d.amt, (W - gw) / 2, gy, gw, gh, doubleDaily, { col: '#8a5aff', dark: '#4a2a9c', tc: '#fff', fs: 0.34 }); }
+      ctx.fillStyle = '#ffd25a'; ctx.fillText('● ' + meta.coins + ' coins', W / 2, H * 0.62 + bh * 2.65 + Math.max(18, U * 3.8)); ctx.fillStyle = 'rgba(255,255,255,0.65)';
       if (meta.best > 0) ctx.fillText('Best: ' + fmtT(meta.best) + '   ·   Most kills: ' + meta.bestKills + (meta.wins ? '   ·   Titans: ' + meta.wins : ''), W / 2, H * 0.62 + bh * 2.65);
       const bs = Math.max(36, U * 7.5), pad = Math.max(10, U * 2);
       iconBtn('sound', W - pad - bs, pad, bs, () => Sound.toggle());
       if (A3D && window.Arena3D) { const gl = { auto: 'AUTO', low: 'LOW', med: 'MID', high: 'HIGH' }[window.Arena3D.gfx] || 'AUTO', gw = Math.max(130, U * 26); button('Graphics: ' + gl, W - pad - gw, H - pad - bs, gw, bs, () => { const Lq = ['auto', 'low', 'med', 'high']; window.Arena3D.setQ(Lq[(Lq.indexOf(window.Arena3D.gfx) + 1) % 4]); }, { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.36 }); }
-    } else if (mode === 'awards') renderAwards(); else renderShop();
+    } else if (mode === 'awards') renderAwards(); else if (mode === 'collect') renderCollect(); else renderShop();
+  }
+  let colTab = 0, colScroll = 0;
+  function colAct(it, isHero) {
+    const own = isHero ? meta.heroes : meta.balls, st = own[it.id] || 0, sel = isHero ? meta.hero : meta.ball;
+    if (!st) {
+      if (it.price < 0) { if (unlockedFree(it)) { own[it.id] = 1; saveMeta(); Sound.level(); say(it.name + ' joined!', '#7cf06b'); } else say(lockTxt(it), '#fff'); return; }
+      if (meta.coins < it.price) { Sound.deny(); return; }
+      meta.coins -= it.price; own[it.id] = 1; if (isHero) meta.hero = it.id; else meta.ball = it.id; saveMeta(); Sound.level(); say(it.name + ' unlocked!', '#7cf06b'); checkAch(); return;
+    }
+    if (sel !== it.id) { if (isHero) meta.hero = it.id; else meta.ball = it.id; saveMeta(); Sound.pick(); return; }
+    if (st >= 5) return;
+    const c = starCost(it, st); if (meta.coins < c) { Sound.deny(); return; }
+    meta.coins -= c; own[it.id] = st + 1; saveMeta(); Sound.pick(); say(it.name + ' ★' + (st + 1), '#ffd25a');
+  }
+  function tryHero(it) { ADS.rewarded('try_hero').then(ok => { if (!ok) return; meta.tryHero = it.id; saveMeta(); say('Next run: ' + it.name + '!', '#7cf06b'); }); }
+  function renderCollect() {
+    const isHero = colTab === 0, list = isHero ? HEROES : BALLS, own = isHero ? meta.heroes : meta.balls, sel = isHero ? meta.hero : meta.ball;
+    const w = Math.min(W * 0.96, 540), rowH = Math.max(46, Math.min(H * 0.085, 60)), vis = Math.max(4, Math.floor((H * 0.9 - rowH * 3.1) / rowH)), h = rowH * (vis + 3.1), { x, y } = panel(w, h);
+    const tw = Math.min(w * 0.3, 140), th = rowH * 0.7;
+    button('HEROES', x + 14, y + 12, tw, th, () => { colTab = 0; colScroll = 0; }, { col: isHero ? '#3ff2d0' : '#4b4f8a', dark: isHero ? '#0e6b62' : '#2b2d55', tc: isHero ? '#06302b' : '#fff', fs: 0.4 });
+    button('BALLS', x + 22 + tw, y + 12, tw, th, () => { colTab = 1; colScroll = 0; }, { col: !isHero ? '#ffd25a' : '#4b4f8a', dark: !isHero ? '#a8631a' : '#2b2d55', tc: !isHero ? '#2a1a05' : '#fff', fs: 0.4 });
+    font(rowH * 0.34, 900); ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd25a'; ctx.fillText('● ' + meta.coins, x + w - 16, y + 12 + th / 2);
+    const maxS = Math.max(0, list.length - vis); colScroll = Math.max(0, Math.min(maxS, colScroll));
+    for (let i = 0; i < vis && i + colScroll < list.length; i++) {
+      const it = list[i + colScroll], st = own[it.id] || 0, yy = y + rowH * 1.25 + i * rowH, isSel = sel === it.id, cr = rowH * 0.32, cx = x + 16 + cr, cy = yy + rowH / 2;
+      if (isSel) { rr(x + 6, yy + 2, w - 12, rowH - 4, 10); ctx.fillStyle = 'rgba(63,242,208,0.12)'; ctx.fill(); }
+      const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+      ctx.globalAlpha = st || unlockedFree(it) ? 1 : 0.55;
+      ctx.fillStyle = hex(isHero ? it.body : it.ball); ctx.beginPath(); ctx.arc(cx, cy, cr, 0, TAU); ctx.fill();
+      if (isHero) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx + cr * 0.3, cy - cr * 0.15, cr * 0.26, 0, TAU); ctx.arc(cx - cr * 0.3, cy - cr * 0.15, cr * 0.26, 0, TAU); ctx.fill(); ctx.fillStyle = '#10213a'; ctx.beginPath(); ctx.arc(cx + cr * 0.34, cy - cr * 0.12, cr * 0.12, 0, TAU); ctx.arc(cx - cr * 0.26, cy - cr * 0.12, cr * 0.12, 0, TAU); ctx.fill(); if (it.acc) { ctx.fillStyle = hex(it.accCol || 0xffd25a); ctx.fillRect(cx - cr * 0.5, cy - cr * 1.15, cr, cr * 0.28); } }
+      else { ctx.fillStyle = hex(it.spike); for (let k = 0; k < 8; k++) { const a = k / 8 * TAU; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * cr, cy + Math.sin(a) * cr, cr * 0.18, 0, TAU); ctx.fill(); } }
+      ctx.globalAlpha = 1;
+      ctx.textAlign = 'left'; font(rowH * 0.3, 800); ctx.fillStyle = '#fff'; ctx.fillText(it.name + (st ? '  ' + '★'.repeat(st) + '☆'.repeat(5 - st) : ''), cx + cr + 12, yy + rowH * 0.33);
+      font(rowH * 0.22, 600); ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillText(bonusTxt(it, Math.max(1, st)) + (st && st < 5 && isSel ? '  →  ' + bonusTxt(it, st + 1).split(/[ %]/)[0] : ''), cx + cr + 12, yy + rowH * 0.7);
+      const bw = Math.min(w * 0.27, 124), bh = rowH * 0.62, bx0 = x + w - bw - 12, by0 = yy + (rowH - bh) / 2;
+      let label, opt = { fs: 0.36 };
+      if (!st) {
+        if (it.price < 0) { const ok = unlockedFree(it); label = ok ? 'CLAIM' : '🔒'; opt = ok ? { col: '#7cf06b', dark: '#2f8f3a', fs: 0.38 } : { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.38 }; }
+        else { label = '● ' + it.price; opt.off = meta.coins < it.price; }
+      } else if (!isSel) { label = 'USE'; opt = { col: '#3ff2d0', dark: '#0e6b62', tc: '#06302b', fs: 0.38 }; }
+      else if (st >= 5) { label = 'MAX ★'; opt = { off: true, fs: 0.36 }; }
+      else { label = '★ ● ' + starCost(it, st); opt.off = meta.coins < starCost(it, st); }
+      button(label, bx0, by0, bw, bh, () => colAct(it, isHero), opt);
+      if (isHero && !st && it.price > 0 && meta.tryHero !== it.id && ADS.canShow('try_hero')) button('▶ TRY', bx0 - bw * 0.62 - 6, by0, bw * 0.62, bh, () => tryHero(it), { col: '#8a5aff', dark: '#4a2a9c', tc: '#fff', fs: 0.34 });
+      else if (isHero && meta.tryHero === it.id) { ctx.textAlign = 'right'; font(rowH * 0.22, 800); ctx.fillStyle = '#7cf06b'; ctx.fillText('next run!', bx0 - 8, cy); }
+    }
+    const bw = Math.min(w * 0.3, 140), bh = rowH * 0.75, by0 = y + h - bh - rowH * 0.25;
+    button('▲', x + 14, by0, bh * 1.4, bh, () => { colScroll -= vis; }, { off: colScroll <= 0, col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
+    button('▼', x + 22 + bh * 1.4, by0, bh * 1.4, bh, () => { colScroll += vis; }, { off: colScroll >= maxS, col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
+    if (w >= 470) button('PLAY', x + w - bw * 2 - 22, by0, bw, bh, startRun);
+    button('BACK', x + w - bw - 14, by0, bw, bh, () => setMode('menu'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
   }
   function renderAwards() {
     const w = Math.min(W * 0.94, 520), rowH = Math.max(34, Math.min(H * 0.07, 46)), vis = Math.max(4, Math.floor((H * 0.86 - rowH * 2.6) / rowH)), h = rowH * (vis + 2.6), { x, y } = panel(w, h);
@@ -1243,5 +1343,5 @@
   requestAnimationFrame((t) => { tPrev = t; frame(t); Platform.loadingStop(); });
 
   // test hooks (harmless in production)
-  window.__ff = { ARENAS, ACH, checkAch, get ARN() { return ARN; }, get mode() { return mode; }, get R() { return R; }, get choices() { return choices; }, enemies, start: startRun, choose, meta, setMode, revive, doubleCoins, rerollChoices, claimDaily, doubleDaily, shopCoins, hurt: (d) => hurtPlayer(d), openLevelUp: () => { R.pending = 1; openLevelUp(); } };
+  window.__ff = { HEROES, BALLS, colAct, tryHero, stats: () => S, get runHero() { return runHero; }, ARENAS, ACH, checkAch, get ARN() { return ARN; }, get mode() { return mode; }, get R() { return R; }, get choices() { return choices; }, enemies, start: startRun, choose, meta, setMode, revive, doubleCoins, rerollChoices, claimDaily, doubleDaily, shopCoins, hurt: (d) => hurtPlayer(d), openLevelUp: () => { R.pending = 1; openLevelUp(); } };
 })();

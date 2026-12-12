@@ -45,6 +45,7 @@
   function setQ(v) { gfx = v; store.set('gfx', v); Q = v === 'auto' ? guessQ() : Math.max(0, ['low', 'med', 'high'].indexOf(v)); built = -1; fps.done = v !== 'auto'; fps.n = fps.sum = fps.t = 0; fps.tries = 0; }
   const ETYPES = { blob: [0x7cf06b, 0], dasher: [0xffb43a, 1], splitter: [0xc86bff, 2], mini: [0xe3a8ff, 2], shooter: [0x4fd8ff, 3], tank: [0xff5d73, 4] };
   function IM(geo, mat, n, shadow) { const m = new T.InstancedMesh(geo, mat, n); m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.count = 0; m.frustumCulled = false; m.castShadow = !!shadow && Q >= 1; dyn.add(m); return m; }
+  let ballMats = null;
   function build() {
     built = Q; thId = TH.id; if (R) R.setClearColor(TH.bg, 1);
     scene = new T.Scene(); scene.fog = new T.Fog(TH.bg, 1400, 3800);
@@ -83,16 +84,25 @@
     ringPool = []; for (let i = 0; i < 24; i++) { const m = new T.Mesh(new T.RingGeometry(0.85, 1, 40), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending })); m.rotation.x = -Math.PI / 2; m.visible = false; dyn.add(m); ringPool.push(m); }
     // hero
     player = new T.Group(); const body = new T.Mesh(new T.SphereGeometry(1, seg + 4, seg), toon(0x3ff2d0)); body.castShadow = shadowOn; player.add(body); player.userData.body = body;
-    const belt = new T.Mesh(new T.TorusGeometry(1.0, 0.1, 6, seg + 4), toon(0x0e6b62)); belt.rotation.x = Math.PI / 2; belt.position.y = -0.25; player.add(belt);
+    const belt = new T.Mesh(new T.TorusGeometry(1.0, 0.1, 6, seg + 4), toon(0x0e6b62)); belt.rotation.x = Math.PI / 2; belt.position.y = -0.25; player.add(belt); player.userData.belt = belt;
     const antenna = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, 0.6, 6), toon(0xc9c4e3)); antenna.position.y = 1.2; player.add(antenna);
-    const bulb = new T.Mesh(new T.SphereGeometry(0.17, 10, 8), new T.MeshBasicMaterial({ color: 0xffd25a })); bulb.position.y = 1.55; player.add(bulb);
+    const bulb = new T.Mesh(new T.SphereGeometry(0.17, 10, 8), new T.MeshBasicMaterial({ color: 0xffd25a })); bulb.position.y = 1.55; player.add(bulb); player.userData.bulb = bulb; player.userData.antenna = antenna;
+    // hero accessories (shown by the selected hero)
+    const acc = {}; const accM = toon(0xffd25a, { emissive: 0x403000 });
+    acc.crown = new T.Group(); for (let k = 0; k < 5; k++) { const c = new T.Mesh(new T.ConeGeometry(0.16, 0.42, 4), accM); const a = k / 5 * Math.PI * 2; c.position.set(Math.cos(a) * 0.5, 0.95, Math.sin(a) * 0.5); acc.crown.add(c); } { const r = new T.Mesh(new T.TorusGeometry(0.52, 0.08, 6, 16), accM); r.rotation.x = Math.PI / 2; r.position.y = 0.82; acc.crown.add(r); }
+    acc.cap = new T.Group(); { const c = new T.Mesh(new T.SphereGeometry(0.8, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), accM); c.position.y = 0.45; acc.cap.add(c); const v = new T.Mesh(new T.CylinderGeometry(0.55, 0.55, 0.06, 14), accM); v.position.set(0.55, 0.5, 0); acc.cap.add(v); }
+    acc.horns = new T.Group(); for (const sz of [-0.45, 0.45]) { const h = new T.Mesh(new T.ConeGeometry(0.14, 0.6, 8), accM); h.position.set(0, 1.0, sz); h.rotation.x = sz > 0 ? 0.5 : -0.5; acc.horns.add(h); }
+    acc.ears = new T.Group(); for (const sz of [-0.5, 0.5]) { const e = new T.Mesh(new T.ConeGeometry(0.25, 0.5, 4), accM); e.position.set(-0.1, 0.95, sz); acc.ears.add(e); }
+    acc.halo = new T.Group(); { const r = new T.Mesh(new T.TorusGeometry(0.5, 0.07, 6, 20), new T.MeshBasicMaterial({ color: 0xfff08a })); r.rotation.x = Math.PI / 2; r.position.y = 1.5; acc.halo.add(r); }
+    acc.leaf = new T.Group(); { const l = new T.Mesh(new T.SphereGeometry(0.35, 8, 6), accM); l.scale.set(1, 0.3, 0.6); l.position.set(0, 1.1, 0); l.rotation.z = 0.6; acc.leaf.add(l); }
+    for (const k in acc) { acc[k].visible = false; player.add(acc[k]); } player.userData.acc = acc; player.userData.accM = accM;
     for (const sx of [-0.36, 0.36]) { const w = new T.Mesh(eg, new T.MeshBasicMaterial({ color: 0xffffff })); w.scale.setScalar(0.32); w.position.set(0.74, 0.45, sx); player.add(w); const b = new T.Mesh(eg, new T.MeshBasicMaterial({ color: 0x10213a })); b.scale.setScalar(0.16); b.position.set(1.0, 0.5, sx); player.add(b); }
-    const halo = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color: 0x3ff2d0, transparent: true, opacity: 0.35, depthWrite: false, blending: T.AdditiveBlending })); halo.scale.set(5, 5, 1); player.add(halo);
+    const halo = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color: 0x3ff2d0, transparent: true, opacity: 0.35, depthWrite: false, blending: T.AdditiveBlending })); halo.scale.set(5, 5, 1); player.add(halo); player.userData.halo = halo;
     dyn.add(player);
     // balls (up to 4 flails)
     ballGrp = []; const spikeG = new T.ConeGeometry(0.22, 0.55, 6), ballG = new T.SphereGeometry(1, seg, seg * 0.7 | 0), metal = new T.MeshPhongMaterial({ color: 0x8a86a8, specular: 0xffffff, shininess: 90 }), spikeM = new T.MeshPhongMaterial({ color: 0xd8d4f0, specular: 0xffffff, shininess: 120 });
     for (let i = 0; i < 4; i++) {
-      const g = new T.Group(), inner = new T.Group(); const b = new T.Mesh(ballG, metal); b.castShadow = shadowOn; inner.add(b);
+      const g = new T.Group(), inner = new T.Group(); const b = new T.Mesh(ballG, metal); ballMats = { metal, spikeM }; b.castShadow = shadowOn; inner.add(b);
       const dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, -0.7, 0], [-0.7, -0.7, 0]];
       for (const d of dirs.slice(0, Q ? 10 : 6)) { const sp = new T.Mesh(spikeG, spikeM); const v = new T.Vector3(...d).normalize(); sp.position.copy(v).multiplyScalar(1.05); sp.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), v); inner.add(sp); }
       const gl = new T.Sprite(new T.SpriteMaterial({ map: glowTex, color: 0xffd25a, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending })); gl.scale.set(6, 6, 1); g.add(inner, gl); g.userData = { inner, gl }; g.visible = false; dyn.add(g); ballGrp.push(g);
@@ -126,7 +136,10 @@
     // hero
     const blink = P.inv > 0 && Math.floor(P.inv * 20) % 2 === 0;
     player.visible = !blink; player.position.set(P.x, P.r * 1.05 + Math.abs(Math.sin(t * 9)) * P.r * 0.12, P.y); player.scale.setScalar(P.r); player.rotation.y = -P.face;
-    player.userData.body.material.color.set(P.hurtT > 0 ? 0xff8095 : 0x3ff2d0);
+    const LK = o.look || {}; const pu = player.userData;
+    pu.body.material.color.set(P.hurtT > 0 ? 0xff8095 : (LK.body || 0x3ff2d0)); pu.belt.material.color.set(LK.belt || 0x0e6b62); pu.halo.material.color.set(LK.body || 0x3ff2d0);
+    for (const k in pu.acc) pu.acc[k].visible = LK.acc === k; if (LK.acc) { pu.accM.color.set(LK.accCol || 0xffd25a); pu.antenna.visible = pu.bulb.visible = LK.acc !== 'cap' && LK.acc !== 'crown'; } else pu.antenna.visible = pu.bulb.visible = true;
+    if (ballMats) { ballMats.metal.color.set(LK.ball || 0x8a86a8); ballMats.spikeM.color.set(LK.spike || 0xd8d4f0); ballMats.metal.emissive && ballMats.metal.emissive.set(LK.ballEm || 0x000000); }
     // enemies
     const cnt = {}; for (const k in enemyIM) cnt[k] = 0; let ne = 0, nl = 0; boss.visible = false;
     const vx = o.cam.x, vy = o.cam.y, vw = W / o.Z * 0.75 + 200, vh = H / o.Z * 0.75 + 200;
@@ -150,7 +163,7 @@
       const p = f.pts, n = p.length;
       for (let i = 1; i < n - 1 && nc < 400; i++) { const k = i / (n - 1), h = P.r * 1.1 * (1 - k) + br * k; put(chainIM, nc, p[i].x, h, p[i].y, 4, 4, 4); C.set(zap ? 0x8ff6ff : 0xc9c4e3); chainIM.instanceColor.setXYZ(nc, C.r, C.g, C.b); nc++; }
       const g = ballGrp[fi]; if (!g) return; const b = p[n - 1]; g.visible = true; g.position.set(b.x, br, b.y); g.scale.setScalar(br); g.userData.inner.rotation.x += dt * f.speed / 40; g.userData.inner.rotation.z += dt * f.speed / 70;
-      g.userData.gl.material.opacity = f.speed > 420 ? Math.min(0.8, (f.speed - 420) / 600) : 0;
+      g.userData.gl.material.opacity = (o.look && o.look.ballGlow ? 0.25 : 0) + (f.speed > 420 ? Math.min(0.8, (f.speed - 420) / 600) : 0); g.userData.gl.material.color.set((o.look && o.look.ballGlow) || 0xffd25a);
     });
     for (let i = o.flails.length; i < ballGrp.length; i++) ballGrp[i].visible = false;
     done(chainIM, nc);
