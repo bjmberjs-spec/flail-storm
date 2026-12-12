@@ -11,6 +11,19 @@
   const fps = { n: 0, sum: 0, t: 0, done: false, tries: 0 };
   function canvasTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return new T.CanvasTexture(c); }
   const glowTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.3, 'rgba(255,255,255,0.45)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
+  // arena themes (set by the game): colours of floor, sky, wall, decorations, Titan
+  let TH = { id: 0, bg: 0x0d0b1e, out: 0x1e1840, f: ['#2a2550', '#2f2a5a', '#28234c', 'rgba(170,150,255,0.25)'], edgeH: 0.84, crys: [0x8a5aff, 0x3fd0ff, 0xff6bd0], rock: 0x3a3360, sky: 0xdcd6ff, gnd: 0x2a1a40, boss: 0xff3df0, dec: 'crystal' }, thId = 0;
+  const floorCache = {};
+  function floorFor(th) {
+    if (floorCache[th.id]) return floorCache[th.id];
+    const f = th.f, tx = canvasTex(256, 256, (g) => {
+      g.fillStyle = f[0]; g.fillRect(0, 0, 256, 256);
+      for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { g.fillStyle = (x + y) % 2 ? f[1] : f[2]; g.fillRect(x * 128 + 3, y * 128 + 3, 122, 122); g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(x * 128 + 3, y * 128 + 3, 122, 8); }
+      g.fillStyle = f[3]; for (const [x, y] of [[0, 0], [128, 0], [0, 128], [128, 128]]) { g.beginPath(); g.arc(x + 1, y + 1, 4, 0, 7); g.fill(); }
+    });
+    tx.wrapS = tx.wrapT = T.RepeatWrapping; tx.repeat.set(AR * 2 / 160, AR * 2 / 160);
+    return (floorCache[th.id] = tx);
+  }
   const floorTex = canvasTex(256, 256, (g) => {
     g.fillStyle = '#2a2550'; g.fillRect(0, 0, 256, 256);
     for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { g.fillStyle = (x + y) % 2 ? '#2f2a5a' : '#28234c'; g.fillRect(x * 128 + 3, y * 128 + 3, 122, 122); g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(x * 128 + 3, y * 128 + 3, 122, 8); }
@@ -33,20 +46,20 @@
   const ETYPES = { blob: [0x7cf06b, 0], dasher: [0xffb43a, 1], splitter: [0xc86bff, 2], mini: [0xe3a8ff, 2], shooter: [0x4fd8ff, 3], tank: [0xff5d73, 4] };
   function IM(geo, mat, n, shadow) { const m = new T.InstancedMesh(geo, mat, n); m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.count = 0; m.frustumCulled = false; m.castShadow = !!shadow && Q >= 1; dyn.add(m); return m; }
   function build() {
-    built = Q;
-    scene = new T.Scene(); scene.fog = new T.Fog(0x0d0b1e, 1400, 3800);
-    hemi = new T.HemisphereLight(0xdcd6ff, 0x2a1a40, 0.75); sun = new T.DirectionalLight(0xffffff, 0.75); scene.add(hemi, sun, sun.target);
+    built = Q; thId = TH.id; if (R) R.setClearColor(TH.bg, 1);
+    scene = new T.Scene(); scene.fog = new T.Fog(TH.bg, 1400, 3800);
+    hemi = new T.HemisphereLight(TH.sky, TH.gnd, 0.75); sun = new T.DirectionalLight(0xffffff, 0.75); scene.add(hemi, sun, sun.target);
     shadowOn = Q >= 1; sun.castShadow = shadowOn; sun.shadow.mapSize.set(Q >= 2 ? 2048 : 1024, Q >= 2 ? 2048 : 1024); const sc = sun.shadow.camera; sc.left = -900; sc.right = 900; sc.top = 900; sc.bottom = -900; sc.near = 10; sc.far = 3000; sun.shadow.bias = -0.0015;
     world = new T.Group(); dyn = new T.Group(); scene.add(world, dyn);
     // floor + outside ground + glowing edge wall
-    const out = new T.Mesh(new T.PlaneGeometry(12000, 12000), new T.MeshLambertMaterial({ color: 0x1e1840 })); out.rotation.x = -Math.PI / 2; out.position.y = -2; out.receiveShadow = shadowOn; world.add(out);
-    const fl = new T.Mesh(new T.CircleGeometry(AR, [48, 96, 128][Q]), new T.MeshLambertMaterial({ map: floorTex })); fl.rotation.x = -Math.PI / 2; fl.receiveShadow = shadowOn; world.add(fl);
+    const out = new T.Mesh(new T.PlaneGeometry(12000, 12000), new T.MeshLambertMaterial({ color: TH.out })); out.rotation.x = -Math.PI / 2; out.position.y = -2; out.receiveShadow = shadowOn; world.add(out);
+    const fl = new T.Mesh(new T.CircleGeometry(AR, [48, 96, 128][Q]), new T.MeshLambertMaterial({ map: floorFor(TH) })); fl.rotation.x = -Math.PI / 2; fl.receiveShadow = shadowOn; world.add(fl);
     edge = new T.Mesh(new T.TorusGeometry(AR, 10, 8, [64, 128, 160][Q]), new T.MeshBasicMaterial({ color: 0xff3df0 })); edge.rotation.x = Math.PI / 2; edge.position.y = 8; world.add(edge);
-    const wall = new T.Mesh(new T.CylinderGeometry(AR + 4, AR + 4, 60, [64, 128, 160][Q], 1, true), new T.MeshBasicMaterial({ color: 0xff3df0, transparent: true, opacity: 0.18, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending })); wall.position.y = 30; world.add(wall);
+    const wall = new T.Mesh(new T.CylinderGeometry(AR + 4, AR + 4, 60, [64, 128, 160][Q], 1, true), new T.MeshBasicMaterial({ color: new T.Color().setHSL(TH.edgeH, 1, 0.55), transparent: true, opacity: 0.18, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending })); wall.position.y = 30; world.add(wall);
     // decorations outside the arena: crystals and rocks
     const nDec = [40, 110, 180][Q]; let s = 77; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-    const crys = new T.ConeGeometry(1, 3, 5), rock = new T.DodecahedronGeometry(1, 0);
-    const cm = [0x8a5aff, 0x3fd0ff, 0xff6bd0].map(c => toon(c, { emissive: c, emissiveIntensity: 0.25 })), rm = toon(0x3a3360);
+    const crys = TH.dec === 'tree' ? new T.ConeGeometry(1.2, 3.2, 7) : TH.dec === 'ice' ? new T.ConeGeometry(0.8, 3.6, 4) : TH.dec === 'cactus' ? new T.CylinderGeometry(0.5, 0.6, 3, 8) : new T.ConeGeometry(1, 3, 5), rock = new T.DodecahedronGeometry(1, 0);
+    const cm = TH.crys.map(c => toon(c, { emissive: c, emissiveIntensity: TH.dec === 'tree' ? 0.05 : 0.25 })), rm = toon(TH.rock);
     for (let i = 0; i < nDec; i++) { const a = r() * Math.PI * 2, d = AR + 80 + r() * 900, isC = r() < 0.65; const m = new T.Mesh(isC ? crys : rock, isC ? cm[i % 3] : rm); const sz = isC ? 14 + r() * 26 : 14 + r() * 30; m.scale.set(sz, sz, sz); m.position.set(Math.cos(a) * d, isC ? sz * 1.4 : sz * 0.4, Math.sin(a) * d); m.rotation.set((r() - 0.5) * 0.5, r() * 6, (r() - 0.5) * 0.5); m.castShadow = shadowOn && i % 3 === 0; world.add(m); }
     // instanced actors
     const seg = [10, 16, 22][Q];
@@ -98,6 +111,7 @@
   function done(im, n) { im.count = n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
   function frame(o) {
     if (!R) return false;
+    if (o.theme && o.theme.id !== thId) { TH = o.theme; built = -1; }
     if (built !== Q) build();
     const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (o.w !== W || o.h !== H || o.dpr !== DPR) { W = o.w; H = o.h; DPR = o.dpr; R.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); }
@@ -107,7 +121,7 @@
     const sx = o.cam.shake ? (Math.random() - 0.5) * o.cam.shake * 2 : 0, sz = o.cam.shake ? (Math.random() - 0.5) * o.cam.shake * 2 : 0;
     cam.position.set(o.cam.x + sx, d * Math.sin(TILT), o.cam.y + sz + d * Math.cos(TILT)); cam.lookAt(o.cam.x + sx, 0, o.cam.y + sz);
     sun.position.set(o.cam.x - 500, 1400, o.cam.y + 300); sun.target.position.set(o.cam.x, 0, o.cam.y);
-    edge.material.color.setHSL(0.84, 1, 0.55 + Math.sin(o.t * 2) * 0.08);
+    edge.material.color.setHSL(TH.edgeH, 1, 0.55 + Math.sin(o.t * 2) * 0.08);
     const t = o.t, P = o.P;
     // hero
     const blink = P.inv > 0 && Math.floor(P.inv * 20) % 2 === 0;
@@ -119,7 +133,7 @@
     for (const e of o.enemies) {
       if (Math.abs(e.x - vx) > vw || Math.abs(e.y - vy) > vh) continue;
       const r = e.r, sq = 1 + Math.sin(e.wob || 0) * 0.08, face = Math.atan2(P.y - e.y, P.x - e.x);
-      if (e.type === 'boss') { boss.visible = true; boss.position.set(e.x, r * 0.95, e.y); boss.scale.set(r, r * sq, r); boss.rotation.y = -face; boss.userData.body.material.color.set(e.flash > 0 ? 0xffffff : 0xff3df0); continue; }
+      if (e.type === 'boss') { boss.visible = true; boss.position.set(e.x, r * 0.95, e.y); boss.scale.set(r, r * sq, r); boss.rotation.y = -face; boss.userData.body.material.color.set(e.flash > 0 ? 0xffffff : TH.boss); continue; }
       const im = enemyIM[e.type]; if (!im) continue; const i = cnt[e.type]++;
       const shape = ETYPES[e.type][1], hy = shape === 4 ? r * 0.65 : r * 0.95;
       if (shape === 1) put(im, i, e.x, r * 0.9, e.y, r * 0.75, r * 0.75, r * 0.75, -face);

@@ -136,7 +136,10 @@
     { id: 'xp', name: 'Wisdom', desc: '+8% experience', max: 8, base: 30 }
   ];
   const permCost = (p, lv) => Math.round(p.base * Math.pow(1.55, lv));
-  const meta = Object.assign({ coins: 0, best: 0, bestKills: 0, runs: 0, wins: 0, perm: {} }, store.get('meta', {}));
+  const meta = Object.assign({ coins: 0, best: 0, bestKills: 0, runs: 0, wins: 0, perm: {}, arena: 0, open: 1, beat: [], kills: 0, time: 0, ach: {}, bossKills: 0 }, store.get('meta', {}));
+  if (meta.wins > 0 && meta.open < 2) meta.open = 2;   // migration: an old Titan win opens arena 2
+  if (!Array.isArray(meta.beat)) meta.beat = [];
+  if (meta.wins > 0 && !meta.beat[0]) meta.beat[0] = 1;
   PERM.forEach(p => { if (!meta.perm[p.id]) meta.perm[p.id] = 0; });
   const saveMeta = () => store.set('meta', meta);
   const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
@@ -174,6 +177,28 @@
     tank: { r: 27, hp: 120, spd: 44, dmg: 22, xp: 9, col: '#ff5d73', dark: '#97283a', shape: 4 },
     boss: { r: 64, hp: 5200, spd: 58, dmg: 30, xp: 150, col: '#ff3df0', dark: '#7a1572', shape: 5 }
   };
+
+  // ---------- Arenas (worlds): beat the Titan to open the next one ----------
+  const ARENAS = [
+    { name: 'Crystal Cave', rule: 'The classic arena', hp: 1, dmg: 1, spd: 1, coin: 1, boss: 1, w: {},
+      th: { id: 0, bg: 0x0d0b1e, out: 0x1e1840, f: ['#2a2550', '#2f2a5a', '#28234c', 'rgba(170,150,255,0.25)'], edgeH: 0.84, crys: [0x8a5aff, 0x3fd0ff, 0xff6bd0], rock: 0x3a3360, sky: 0xdcd6ff, gnd: 0x2a1a40, boss: 0xff3df0, dec: 'crystal' } },
+    { name: 'Whisper Woods', rule: 'Lots of splitting slimes', hp: 1.35, dmg: 1.15, spd: 1, coin: 1.5, boss: 1.5, w: { splitter: 2.2 },
+      th: { id: 1, bg: 0x0f1f14, out: 0x1c3a1e, f: ['#1f3a1d', '#264522', '#1c331a', 'rgba(190,255,150,0.25)'], edgeH: 0.3, crys: [0x3f9a3a, 0x58b84a, 0x2e7a34], rock: 0x5a4a3a, sky: 0xe8ffd8, gnd: 0x1a3010, boss: 0x7ad04a, dec: 'tree' } },
+    { name: 'Sunny Dunes', rule: 'Dashers everywhere', hp: 1.8, dmg: 1.3, spd: 1.05, coin: 2.2, boss: 2.2, w: { dasher: 2.5 },
+      th: { id: 2, bg: 0x2a1a10, out: 0x6a5030, f: ['#9a7444', '#a67e4a', '#8e6a3e', 'rgba(255,240,180,0.35)'], edgeH: 0.1, crys: [0x4a9a4a, 0x5aaa50, 0x3a8a40], rock: 0xa07a50, sky: 0xfff0d0, gnd: 0x6a4a20, boss: 0xffa03a, dec: 'cactus' } },
+    { name: 'Frosty Peaks', rule: 'Slow but tough monsters', hp: 2.8, dmg: 1.45, spd: 0.85, coin: 3, boss: 3.2, w: { tank: 1.8 },
+      th: { id: 3, bg: 0x0e1a2a, out: 0x5a7898, f: ['#42608a', '#4a6a94', '#3c5a82', 'rgba(255,255,255,0.4)'], edgeH: 0.55, crys: [0xbfe8ff, 0x8fd0ff, 0xe8f6ff], rock: 0x7a90a8, sky: 0xb8d0f0, gnd: 0x5a7090, boss: 0x6ac8ff, dec: 'ice' } },
+    { name: 'Lava Rocks', rule: 'Shooters come early', hp: 3.6, dmg: 1.65, spd: 1.05, coin: 4, boss: 4.5, w: { shooter: 2.6 },
+      th: { id: 4, bg: 0x1a0806, out: 0x2a1410, f: ['#3a2420', '#46282a', '#33201c', 'rgba(255,120,40,0.45)'], edgeH: 0.04, crys: [0xff5a2a, 0xffa03a, 0xff3a1a], rock: 0x2a1a18, sky: 0xffc8a0, gnd: 0x3a1008, boss: 0xff4a2a, dec: 'crystal' } },
+    { name: 'Star Station', rule: 'Golden elites are common', hp: 4.8, dmg: 1.9, spd: 1.1, coin: 5.5, boss: 6, w: {}, elite: 3,
+      th: { id: 5, bg: 0x05040f, out: 0x0c0a20, f: ['#1a1a3a', '#22224a', '#16163a', 'rgba(120,220,255,0.35)'], edgeH: 0.5, crys: [0xfff08a, 0x8ae8ff, 0xd08aff], rock: 0x30304a, sky: 0xc8d8ff, gnd: 0x10102a, boss: 0xffd25a, dec: 'crystal' } }
+  ];
+  let ARN = ARENAS[0], curET = ET;
+  function arenaET(A) {
+    const o = {};
+    for (const k in ET) { const d = ET[k]; o[k] = Object.assign({}, d, { hp: d.hp * (k === 'boss' ? A.boss : A.hp), dmg: d.dmg * A.dmg, spd: d.spd * A.spd }); }
+    return o;
+  }
 
   // ---------- Pools ----------
   function Pool(make) { this.act = []; this.spare = []; this.make = make; }
@@ -235,6 +260,7 @@
 
   function newRun() {
     enemies.clear(); pickups.clear(); bullets.clear(); parts.clear(); rings.clear();
+    meta.arena = Math.max(0, Math.min(meta.open - 1, meta.arena || 0)); ARN = ARENAS[meta.arena]; curET = arenaET(ARN);
     const pm = meta.perm;
     R = {
       t: 0, kills: 0, coins: 0, level: 1, xp: 0, need: 5, pending: 0, boss: null, bossDone: false,
@@ -270,12 +296,12 @@
 
   // ---------- Spawning ----------
   function spawnEnemy(type, x, y) {
-    const d = ET[type], e = enemies.get();
+    const d = curET[type], e = enemies.get();
     const scale = type === 'boss' ? 1 : (1 + R.t / 110) * (R.t > BOSS_T ? 1 + (R.t - BOSS_T) / 60 : 1);
     e.type = type; e.d = d; e.x = x; e.y = y; e.vx = 0; e.vy = 0; e.kx = 0; e.ky = 0;
     e.r = d.r; e.hp = d.hp * scale; e.maxHp = e.hp; e.flash = 0; e.hitCd = 0; e.zapCd = 0; e.sparkCd = 0;
     e.st = 0; e.timer = rnd(0.5, 2); e.dx = 0; e.dy = 0; e.wob = rnd(0, TAU); e.elite = false;
-    if (type !== 'boss' && R.t > 90 && Math.random() < 0.04) { e.elite = true; e.r *= 1.5; e.hp *= 4; e.maxHp = e.hp; }
+    if (type !== 'boss' && R.t > 90 && Math.random() < 0.04 * (ARN.elite || 1)) { e.elite = true; e.r *= 1.5; e.hp *= 4; e.maxHp = e.hp; }
     return e;
   }
   function spawnAround(type) {
@@ -290,6 +316,8 @@
     if (t > 70) w.push(['splitter', 2 + t / 80]);
     if (t > 100) w.push(['shooter', 2 + t / 90]);
     if (t > 135) w.push(['tank', 1 + t / 120]);
+    if (ARN.w.shooter && t > 45 && t <= 100) w.push(['shooter', 2]);
+    for (const a of w) if (ARN.w[a[0]]) a[1] *= ARN.w[a[0]];
     let s = 0; w.forEach(a => s += a[1]); let r = Math.random() * s;
     for (const a of w) { r -= a[1]; if (r <= 0) return a[0]; }
     return 'blob';
@@ -623,14 +651,38 @@
     if (R.pending > 0) openLevelUp(); else setMode('play');
   }
   function finishRun() {
-    const earned = Math.round(R.coins * S.coinMul + Math.floor(R.t / 10));
+    const earned = Math.round((R.coins * S.coinMul + Math.floor(R.t / 10)) * ARN.coin);
     if (R.paid) meta.coins -= R.paid;
     meta.coins += earned; R.earned = earned; R.paid = earned; R.doubled = false;
     R.newBest = R.t > meta.best;
     if (R.t > meta.best) meta.best = R.t;
     if (R.kills > meta.bestKills) meta.bestKills = R.kills;
-    if (R.bossDone && !R.winCounted) { meta.wins++; R.winCounted = true; }
+    if (R.bossDone && !R.winCounted) {
+      meta.wins++; R.winCounted = true; meta.beat[meta.arena] = (meta.beat[meta.arena] || 0) + 1;
+      if (meta.arena + 1 < ARENAS.length && meta.open < meta.arena + 2) { meta.open = meta.arena + 2; R.newArena = ARENAS[meta.arena + 1].name; }
+    }
+    if (!R.statsCounted) { R.statsCounted = { k: 0, t: 0 }; }
+    meta.kills += R.kills - R.statsCounted.k; meta.time += R.t - R.statsCounted.t; R.statsCounted = { k: R.kills, t: R.t };
+    checkAch();
     saveMeta();
+  }
+  const ACH = [
+    ['k1', 'First Smash', 'Smash 100 monsters', () => meta.kills >= 100, 50], ['k2', 'Monster Mash', 'Smash 1,000 monsters', () => meta.kills >= 1000, 150],
+    ['k3', 'Swarm Breaker', 'Smash 10,000 monsters', () => meta.kills >= 10000, 600], ['k4', 'Legend of the Ball', 'Smash 50,000 monsters', () => meta.kills >= 50000, 2000],
+    ['r1', 'Hot Streak', '300 smashes in one run', () => meta.bestKills >= 300, 100], ['r2', 'Unstoppable', '1,000 smashes in one run', () => meta.bestKills >= 1000, 400],
+    ['s1', 'Survivor', 'Survive 2 minutes', () => meta.best >= 120, 60], ['s2', 'Tough Cookie', 'Survive 5 minutes', () => meta.best >= 300, 200], ['s3', 'Iron Will', 'Survive 8 minutes', () => meta.best >= 480, 600],
+    ['t1', 'Titan Tamer', 'Beat a Titan', () => meta.wins >= 1, 200], ['t2', 'Titan Hunter', 'Beat 5 Titans', () => meta.wins >= 5, 500], ['t3', 'Titan Legend', 'Beat 20 Titans', () => meta.wins >= 20, 1500],
+    ['a1', 'Into the Woods', 'Open Whisper Woods', () => meta.open >= 2, 100], ['a2', 'Sand Surfer', 'Open Sunny Dunes', () => meta.open >= 3, 200], ['a3', 'Snow Day', 'Open Frosty Peaks', () => meta.open >= 4, 400],
+    ['a4', 'Hot Feet', 'Open Lava Rocks', () => meta.open >= 5, 800], ['a5', 'Star Sailor', 'Open Star Station', () => meta.open >= 6, 1500], ['a6', 'Master of Arenas', 'Beat the Titan in Star Station', () => !!meta.beat[5], 4000],
+    ['p1', 'Getting Stronger', 'Buy 10 upgrade levels', () => PERM.reduce((a, q) => a + meta.perm[q.id], 0) >= 10, 150], ['p2', 'Fully Loaded', 'Buy 30 upgrade levels', () => PERM.reduce((a, q) => a + meta.perm[q.id], 0) >= 30, 800],
+    ['g1', 'Regular', 'Play 10 runs', () => meta.runs >= 10, 80], ['g2', 'Arena Fan', 'Play 50 runs', () => meta.runs >= 50, 300], ['g3', 'Lifer', 'Play 200 runs', () => meta.runs >= 200, 1000],
+    ['h1', 'Marathon', 'Play 1 hour in total', () => meta.time >= 3600, 400]
+  ];
+  let achNew = 0, achScroll = 0;
+  function checkAch() {
+    let got = 0;
+    for (const a of ACH) if (!meta.ach[a[0]] && a[3]()) { meta.ach[a[0]] = 1; meta.coins += a[4]; got++; say('🏆 ' + a[1] + '  +' + a[4], '#ffd25a'); }
+    if (got) { achNew += got; saveMeta(); }
   }
   function gameOver() {
     finishRun(); Sound.over(); deaths++;
@@ -860,9 +912,9 @@
   function render() { render0(); drawNote(); }
   function render0() {
     buttons = [];
-    if (mode === 'menu' || mode === 'shop') { renderMenu(); return; }
+    if (mode === 'menu' || mode === 'shop' || mode === 'awards') { renderMenu(); return; }
     const P = R.P;
-    if (frame3D({ w: W, h: H, dpr: DPR, Z, cam, t: R.t, P, flails: R.flails, ballR: S.ballR, zap: !!(R.up && R.up.static), enemies: enemies.act, pickups: pickups.act, bullets: bullets.act, parts: parts.act, rings: rings.act, sparks: R.up.sparks ? { n: R.up.sparks, ang: R.sparkAng, r: 62 + S.ballR } : null, playing: mode === 'play' })) {
+    if (frame3D({ theme: ARN.th, w: W, h: H, dpr: DPR, Z, cam, t: R.t, P, flails: R.flails, ballR: S.ballR, zap: !!(R.up && R.up.static), enemies: enemies.act, pickups: pickups.act, bullets: bullets.act, parts: parts.act, rings: rings.act, sparks: R.up.sparks ? { n: R.up.sparks, ang: R.sparkAng, r: 62 + S.ballR } : null, playing: mode === 'play' })) {
       ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
       const [px, py] = window.Arena3D.project(P.x, P.y, P.r * 2.2);
       if (P.hp < P.maxHp) { const [hx, hy] = window.Arena3D.project(P.x, P.y, 0); ctx.fillStyle = 'rgba(0,0,0,0.55)'; rr(hx - 24, hy + 14 * Z, 48, 7, 3); ctx.fill(); ctx.fillStyle = P.hp / P.maxHp < 0.3 ? '#ff4d6d' : '#7cf06b'; rr(hx - 24, hy + 14 * Z, 48 * P.hp / P.maxHp, 7, 3); ctx.fill(); }
@@ -1084,7 +1136,7 @@
     font(h * 0.085, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd25a';
     ctx.fillText('TITAN SMASHED!', W / 2, y + h * 0.13);
     font(h * 0.045, 700); ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    ctx.fillText('+100 bonus coins!', W / 2, y + h * 0.24);
+    ctx.fillText(meta.arena + 1 < ARENAS.length && meta.open < meta.arena + 2 ? 'New arena opens: ' + ARENAS[meta.arena + 1].name + '!' : '+100 bonus coins!', W / 2, y + h * 0.24);
     ctx.fillText('How long can you last?', W / 2, y + h * 0.3);
     font(h * 0.05, 700); ctx.fillStyle = '#fff';
     ctx.fillText('Time ' + fmtT(R.t) + '   ·   Kills ' + R.kills, W / 2, y + h * 0.4);
@@ -1100,7 +1152,7 @@
     demo.x = Math.sin(t * 0.9) * 160; demo.y = Math.sin(t * 1.8) * 70;
     stepFlail(demo.flail, demo.x, demo.y, 130, 15, 1 / 60);
     const dP = { x: demo.x, y: demo.y, r: 15, inv: 0, face: Math.atan2(Math.cos(t * 1.8) * 126, Math.cos(t * 0.9) * 144), hp: 1, maxHp: 1, hurtT: 0 };
-    if (frame3D({ w: W, h: H, dpr: DPR, Z, cam: { x: 0, y: 0, shake: 0 }, t, P: dP, flails: [demo.flail], ballR: 15, zap: false, enemies: [], pickups: [], bullets: [], parts: [], rings: [], sparks: null, playing: false })) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H); } else {
+    if (frame3D({ theme: ARENAS[Math.min(meta.open - 1, meta.arena || 0)].th, w: W, h: H, dpr: DPR, Z, cam: { x: 0, y: 0, shake: 0 }, t, P: dP, flails: [demo.flail], ballR: 15, zap: false, enemies: [], pickups: [], bullets: [], parts: [], rings: [], sparks: null, playing: false })) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H); } else {
     drawWorld(0, 0, 0);
     const save = R; if (!R) R = { t, up: {}, P: { x: demo.x, y: demo.y } };
     drawPlayer({ x: demo.x, y: demo.y, r: 15, inv: 0, face: Math.atan2(Math.cos(t * 1.8) * 126, Math.cos(t * 0.9) * 144), hp: 1, maxHp: 1, hurtT: 0 });
@@ -1117,8 +1169,18 @@
     ctx.fillText('Swing the ball. Smash the swarm. Beat the Titan.', W / 2, H * 0.17 + s * 1.75);
     if (mode === 'menu') {
       const bw = Math.min(W * 0.7, 320), bh = Math.min(H * 0.1, 70);
+      { const ai = Math.min(meta.open - 1, meta.arena || 0), A = ARENAS[ai], ay = H * 0.62 - Math.max(38, bh * 0.7) * 1.35 - Math.max(44, bh * 0.75) - 8, ah = Math.max(44, bh * 0.75), aw = bw;
+        rr((W - aw) / 2, ay, aw, ah, ah * 0.3); ctx.fillStyle = 'rgba(20,14,50,0.82)'; ctx.fill();
+        font(ah * 0.34, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(A.name + (meta.beat[ai] ? '  ✓' : ''), W / 2, ay + ah * 0.36);
+        font(ah * 0.22, 700); ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillText((ai + 1) + '/' + ARENAS.length + ' · ' + A.rule + (A.coin > 1 ? ' · coins x' + A.coin : ''), W / 2, ay + ah * 0.72);
+        const ab = ah * 0.8;
+        button('◀', (W - aw) / 2 - ab - 6, ay + (ah - ab) / 2, ab, ab, () => { meta.arena = Math.max(0, ai - 1); saveMeta(); }, { off: ai <= 0, fs: 0.5 });
+        const locked = ai + 1 >= meta.open;
+        button(locked && ai + 1 < ARENAS.length ? '🔒' : '▶', (W + aw) / 2 + 6, ay + (ah - ab) / 2, ab, ab, () => { if (ai + 1 < meta.open) { meta.arena = ai + 1; saveMeta(); } else if (ai + 1 < ARENAS.length) say('Beat the Titan here to open ' + ARENAS[ai + 1].name, '#fff'); }, { off: ai + 1 >= ARENAS.length, fs: locked ? 0.4 : 0.5 }); }
       button('PLAY', (W - bw) / 2, H * 0.62, bw, bh, startRun, { fs: 0.5 });
-      button('UPGRADES  ● ' + meta.coins, (W - bw) / 2, H * 0.62 + bh * 1.3, bw, bh * 0.85, () => setMode('shop'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.4 });
+      button('UPGRADES  ● ' + meta.coins, (W - bw) / 2, H * 0.62 + bh * 1.3, bw * 0.62 - 4, bh * 0.85, () => setMode('shop'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.36 });
+      const nAch = Object.keys(meta.ach).length;
+      button('🏆 ' + nAch + '/' + ACH.length, (W - bw) / 2 + bw * 0.62 + 4, H * 0.62 + bh * 1.3, bw * 0.38 - 4, bh * 0.85, () => { achScroll = 0; achNew = 0; setMode('awards'); }, { col: achNew ? '#ffd25a' : '#4b4f8a', dark: achNew ? '#a8631a' : '#2b2d55', tc: achNew ? '#2a1a05' : '#fff', fs: 0.36 });
       font(Math.max(13, U * 2.6), 700); ctx.fillStyle = 'rgba(255,255,255,0.65)';
       { const d = dailyCheck(), gw = Math.min(W * 0.7, 320), gh = Math.max(38, bh * 0.7), gy = H * 0.62 - gh * 1.35;
         if (!d.claimed) button('🎁 DAILY GIFT  +' + d.amt, (W - gw) / 2, gy, gw, gh, claimDaily, { col: '#7cf06b', dark: '#2f8f3a', fs: 0.38 });
@@ -1127,7 +1189,22 @@
       const bs = Math.max(36, U * 7.5), pad = Math.max(10, U * 2);
       iconBtn('sound', W - pad - bs, pad, bs, () => Sound.toggle());
       if (A3D && window.Arena3D) { const gl = { auto: 'AUTO', low: 'LOW', med: 'MID', high: 'HIGH' }[window.Arena3D.gfx] || 'AUTO', gw = Math.max(130, U * 26); button('Graphics: ' + gl, W - pad - gw, H - pad - bs, gw, bs, () => { const Lq = ['auto', 'low', 'med', 'high']; window.Arena3D.setQ(Lq[(Lq.indexOf(window.Arena3D.gfx) + 1) % 4]); }, { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.36 }); }
-    } else renderShop();
+    } else if (mode === 'awards') renderAwards(); else renderShop();
+  }
+  function renderAwards() {
+    const w = Math.min(W * 0.94, 520), rowH = Math.max(34, Math.min(H * 0.07, 46)), vis = Math.max(4, Math.floor((H * 0.86 - rowH * 2.6) / rowH)), h = rowH * (vis + 2.6), { x, y } = panel(w, h);
+    font(rowH * 0.5, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd25a'; ctx.fillText('AWARDS  ' + Object.keys(meta.ach).length + '/' + ACH.length, W / 2, y + rowH * 0.7);
+    const maxS = Math.max(0, ACH.length - vis); achScroll = Math.max(0, Math.min(maxS, achScroll));
+    for (let i = 0; i < vis && i + achScroll < ACH.length; i++) {
+      const a = ACH[i + achScroll], got = !!meta.ach[a[0]], yy = y + rowH * 1.4 + i * rowH;
+      ctx.textAlign = 'left'; font(rowH * 0.36, 800); ctx.fillStyle = got ? '#7cf06b' : '#fff'; ctx.fillText((got ? '✓ ' : '• ') + a[1], x + 16, yy + rowH * 0.32);
+      font(rowH * 0.27, 600); ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillText(a[2], x + 34, yy + rowH * 0.72);
+      ctx.textAlign = 'right'; font(rowH * 0.34, 800); ctx.fillStyle = got ? 'rgba(255,210,90,0.5)' : '#ffd25a'; ctx.fillText('● ' + a[4], x + w - 16, yy + rowH * 0.5);
+    }
+    const bw = Math.min(w * 0.3, 140), bh = rowH * 0.85, by0 = y + h - bh - rowH * 0.3;
+    button('▲', x + 16, by0, bh * 1.4, bh, () => { achScroll -= vis; }, { off: achScroll <= 0, col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
+    button('▼', x + 24 + bh * 1.4, by0, bh * 1.4, bh, () => { achScroll += vis; }, { off: achScroll >= maxS, col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
+    button('BACK', x + w - bw - 16, by0, bw, bh, () => setMode('menu'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
   }
 
   function renderShop() {
@@ -1142,7 +1219,7 @@
       font(rowH * 0.2, 600); ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillText(p.desc, x + 18, yy + rowH * 0.64);
       const bw = Math.min(w * 0.3, 130), bh = rowH * 0.62;
       button(maxed ? 'MAX' : '● ' + cost, x + w - bw - 14, yy + (rowH - bh) / 2, bw, bh, () => {
-        if (meta.coins >= cost && !maxed) { meta.coins -= cost; meta.perm[p.id]++; saveMeta(); Sound.pick(); }
+        if (meta.coins >= cost && !maxed) { meta.coins -= cost; meta.perm[p.id]++; saveMeta(); Sound.pick(); checkAch(); }
       }, { off: maxed || meta.coins < cost, fs: 0.4 });
     });
     { const yy = y + rowH * 1.2 + PERM.length * rowH, ok = ADS.canShow('shop_coins'), bw2 = Math.min(w * 0.3, 130), bh2 = rowH * 0.62;
@@ -1166,5 +1243,5 @@
   requestAnimationFrame((t) => { tPrev = t; frame(t); Platform.loadingStop(); });
 
   // test hooks (harmless in production)
-  window.__ff = { get mode() { return mode; }, get R() { return R; }, get choices() { return choices; }, enemies, start: startRun, choose, meta, setMode, revive, doubleCoins, rerollChoices, claimDaily, doubleDaily, shopCoins, hurt: (d) => hurtPlayer(d), openLevelUp: () => { R.pending = 1; openLevelUp(); } };
+  window.__ff = { ARENAS, ACH, checkAch, get ARN() { return ARN; }, get mode() { return mode; }, get R() { return R; }, get choices() { return choices; }, enemies, start: startRun, choose, meta, setMode, revive, doubleCoins, rerollChoices, claimDaily, doubleDaily, shopCoins, hurt: (d) => hurtPlayer(d), openLevelUp: () => { R.pending = 1; openLevelUp(); } };
 })();
