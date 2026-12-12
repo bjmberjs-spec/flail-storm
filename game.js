@@ -40,6 +40,29 @@
   };
   Platform.init();
 
+  // ---------- Background music (own tune, WebAudio; quieter than effects, only while playing) ----------
+  const Music = {
+    on: true, step: 0, next: 0, timer: null,
+    scale: [0, 2, 4, 7, 9, 12, 14, 16],
+    bass: [0, 0, -5, -5, -3, -3, -7, -7],
+    toggle() { this.on = !this.on; store.set('music', this.on); },
+    tick() {
+      const c = Sound.ctx; if (!c || !Sound.master) return;
+      const want = this.on && mode === 'play'; if (!want) { this.next = 0; return; }
+      if (!this.next || this.next < c.currentTime) this.next = c.currentTime + 0.05;
+      const bpm = 118 + Math.min(30, (R ? R.t : 0) / 12), stepD = 60 / bpm / 2;
+      while (this.next < c.currentTime + 0.25) {
+        const st = this.step++, bar = Math.floor(st / 8) % 8, root = 220 * Math.pow(2, this.bass[bar] / 12), t0 = this.next;
+        const tone = (f, d, type, v) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(v, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d); o.connect(g); g.connect(Sound.master); o.start(t0); o.stop(t0 + d + 0.02); };
+        if (st % 4 === 0) tone(root / 2, stepD * 3, 'triangle', 0.07);
+        if ((st * 7 + bar) % 3 !== 1) tone(root * Math.pow(2, this.scale[(st * 5 + bar * 3) % 8] / 12), stepD * 0.9, 'square', 0.018);
+        if (st % 2 === 1 && R && R.t > 60) tone(6000, 0.03, 'square', 0.006);
+        this.next += stepD;
+      }
+    }
+  };
+  setInterval(() => { try { Music.tick(); } catch (e) {} }, 100);
+
   // ---------- Rewarded ads (shared Ads module; all placements in one config) ----------
   const ADS = window.Ads || { rewarded: () => Promise.resolve(false), interstitial: () => Promise.resolve(), canShow: () => false, cooldownLeft: () => 0, configure() {} };
   ADS.configure({
@@ -64,6 +87,7 @@
     set(k, v) { try { localStorage.setItem('flailstorm_' + k, JSON.stringify(v)); } catch (e) {} }
   };
 
+  Music.on = store.get('music', true);
   // ---------- Sound ----------
   const Sound = {
     ctx: null, master: null, muted: store.get('muted', false), noiseBuf: null, last: {},
@@ -134,9 +158,17 @@
     { id: 'dmg', name: 'Might', desc: '+10% smash damage', max: 10, base: 20 },
     { id: 'spd', name: 'Agility', desc: '+5% move speed', max: 6, base: 25 },
     { id: 'mag', name: 'Greed', desc: '+15% coins & pickup range', max: 8, base: 20 },
-    { id: 'xp', name: 'Wisdom', desc: '+8% experience', max: 8, base: 30 }
+    { id: 'xp', name: 'Wisdom', desc: '+8% experience', max: 8, base: 30 },
+    { id: 'reg', name: 'Recovery', desc: '+0.2 HP per second', max: 5, base: 60 },
+    { id: 'grd', name: 'Guard', desc: '-4% damage taken', max: 6, base: 50 },
+    { id: 'rch', name: 'Reach', desc: '+5% chain length', max: 5, base: 45 },
+    { id: 'hft', name: 'Heft', desc: '+5% ball size', max: 5, base: 45 },
+    { id: 'st', name: 'Head Start', desc: 'Start a run with +1 power', max: 3, base: 150 },
+    { id: 'tit', name: 'Titan Slayer', desc: '+12% damage to the Titan', max: 5, base: 120 },
+    { id: 'gld', name: 'Gold Rush', desc: '+1 coin per 20 s survived', max: 5, base: 80 }
   ];
   const permCost = (p, lv) => Math.round(p.base * Math.pow(1.55, lv));
+  const pv = (id) => (meta.perm && meta.perm[id]) || 0;
   const meta = Object.assign({ coins: 0, best: 0, bestKills: 0, runs: 0, wins: 0, perm: {}, arena: 0, open: 1, beat: [], kills: 0, time: 0, ach: {}, bossKills: 0, heroes: { bolt: 1 }, hero: 'bolt', balls: { iron: 1 }, ball: 'iron', tryHero: '' }, store.get('meta', {}));
   if (meta.wins > 0 && meta.open < 2) meta.open = 2;   // migration: an old Titan win opens arena 2
   if (!Array.isArray(meta.beat)) meta.beat = [];
@@ -321,12 +353,12 @@
     const u = R.up, pm = meta.perm;
     return {
       dmg: 16 * Math.pow(1.3, u.heavy) * (1 + pm.dmg * 0.1) * (1 + bon('dmg')),
-      len: 120 * (1 + u.chain * 0.18) * (1 + bon('chain')),
-      ballR: 15 * (1 + u.size * 0.18) * (1 + bon('size')),
+      len: 120 * (1 + u.chain * 0.18) * (1 + bon('chain')) * (1 + pv('rch') * 0.05),
+      ballR: 15 * (1 + u.size * 0.18) * (1 + bon('size')) * (1 + pv('hft') * 0.05),
       speed: 255 * (1 + u.swift * 0.1) * (1 + pm.spd * 0.05) * (1 + bon('spd')),
       magnet: 110 * (1 + u.magnet * 0.45) * (1 + pm.mag * 0.15) * (1 + bon('mag')),
-      armor: Math.pow(0.88, u.armor) * (1 - Math.min(0.5, bon('armor'))),
-      regen: u.regen * 0.6 + bon('regen'),
+      armor: Math.pow(0.88, u.armor) * (1 - Math.min(0.5, bon('armor'))) * (1 - pv('grd') * 0.04),
+      regen: u.regen * 0.6 + bon('regen') + pv('reg') * 0.2,
       xpMul: (1 + pm.xp * 0.08) * (1 + bon('xp')),
       coinMul: (1 + pm.mag * 0.15) * (1 + bon('coin'))
     };
@@ -425,7 +457,7 @@
   }
 
   function damageEnemy(e, dmg, kx, ky, power) {
-    e.hp -= dmg; e.flash = 0.1;
+    e.hp -= e.type === 'boss' ? dmg * (1 + pv('tit') * 0.12) : dmg; e.flash = 0.1;
     const kb = e.type === 'boss' ? 0.15 : e.type === 'tank' ? 0.45 : 1;
     e.kx += kx * kb; e.ky += ky * kb;
     if (e.hp <= 0) { killEnemy(e); return true; }
@@ -672,6 +704,7 @@
   function startRun() {
     Sound.ensure(); newRun(); wonShown = false; meta.runs++; saveMeta();
     setMode('play');
+    if (pv('st') > 0) { R.pending += pv('st'); openLevelUp(); }
   }
   function openLevelUp() {
     const avail = UP.filter(u => R.up[u.id] < u.max);
@@ -695,7 +728,7 @@
     if (R.pending > 0) openLevelUp(); else setMode('play');
   }
   function finishRun() {
-    const earned = Math.round((R.coins * S.coinMul + Math.floor(R.t / 10)) * ARN.coin);
+    const earned = Math.round((R.coins * S.coinMul + Math.floor(R.t / 10) + Math.floor(R.t / 20) * pv('gld')) * ARN.coin);
     if (R.paid) meta.coins -= R.paid;
     meta.coins += earned; R.earned = earned; R.paid = earned; R.doubled = false;
     R.newBest = R.t > meta.best;
@@ -706,7 +739,9 @@
       if (meta.arena + 1 < ARENAS.length && meta.open < meta.arena + 2) { meta.open = meta.arena + 2; R.newArena = ARENAS[meta.arena + 1].name; }
     }
     if (!R.statsCounted) { R.statsCounted = { k: 0, t: 0 }; }
-    meta.kills += R.kills - R.statsCounted.k; meta.time += R.t - R.statsCounted.t; R.statsCounted = { k: R.kills, t: R.t };
+    taskAdd('kills', R.kills - R.statsCounted.k); taskAdd('surv', Math.floor(R.t), true); taskAdd('lvl', R.level, true); taskAdd('coins', R.coins - (R.statsCounted.c || 0));
+    if (!R.statsCounted.r) taskAdd('runs', 1);
+    meta.kills += R.kills - R.statsCounted.k; meta.time += R.t - R.statsCounted.t; R.statsCounted = { k: R.kills, t: R.t, c: R.coins, r: 1 };
     checkAch();
     saveMeta();
   }
@@ -725,6 +760,29 @@
     ['c3', 'Ball Collector', 'Unlock 6 balls', () => Object.keys(meta.balls).length >= 6, 1000], ['c4', 'Shiny Star', 'Get any hero or ball to ★5', () => Object.values(meta.heroes).concat(Object.values(meta.balls)).some(v => v >= 5), 800]
   ];
   let achNew = 0, achScroll = 0;
+  const DT = [
+    ['kills', 'Smash {n} monsters', [150, 300, 600]], ['surv', 'Survive {n} s in one run', [90, 150, 240]], ['runs', 'Play {n} runs', [2, 3, 5]],
+    ['coins', 'Pick up {n} coins', [20, 40, 80]], ['lvl', 'Reach level {n} in a run', [8, 12, 16]], ['ups', 'Buy {n} upgrade(s) in the shop', [1, 2, 3]]
+  ];
+  function dailyTasks() {
+    const d = todayStr();
+    if (!meta.dly || meta.dly.day !== d) {
+      let seed = 0; for (const ch of d) seed = (seed * 31 + ch.charCodeAt(0)) % 100003;
+      const rnd2 = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pool = DT.slice(), tasks = [];
+      while (tasks.length < 3) { const t = pool.splice(Math.floor(rnd2() * pool.length), 1)[0]; tasks.push({ k: t[0], n: t[2][Math.floor(rnd2() * 3)], p: 0, got: false }); }
+      meta.dly = { day: d, tasks, chest: false };
+    }
+    return meta.dly;
+  }
+  function taskAdd(k, v, isMax) {
+    const D = dailyTasks(); let ch = false;
+    for (const t of D.tasks) if (t.k === k && !t.got) { const np = isMax ? Math.max(t.p, v) : t.p + v; if (np !== t.p) { t.p = Math.min(t.n, np); ch = true; } }
+    return ch;
+  }
+  const taskReward = () => 80 + 40 * (meta.open - 1);
+  function claimTask(i) { const D = dailyTasks(), t = D.tasks[i]; if (!t || t.got || t.p < t.n) return; t.got = true; meta.coins += taskReward(); saveMeta(); Sound.coin(); say('Task done! +' + taskReward(), '#7cf06b'); }
+  function claimChest() { const D = dailyTasks(); if (D.chest || !D.tasks.every(t => t.got)) return; D.chest = true; const a = taskReward() * 4; meta.coins += a; saveMeta(); Sound.level(); say('Daily chest +' + a + '!', '#ffd25a'); }
+  const dailyReady = () => { const D = dailyTasks(); return D.tasks.some(t => !t.got && t.p >= t.n) || (!D.chest && D.tasks.every(t => t.got)); };
   function checkAch() {
     let got = 0;
     for (const a of ACH) if (!meta.ach[a[0]] && a[3]()) { meta.ach[a[0]] = 1; meta.coins += a[4]; got++; say('🏆 ' + a[1] + '  +' + a[4], '#ffd25a'); }
@@ -780,6 +838,7 @@
     if (KEYMAP[e.code]) { input.keys[e.code] = true; updKeys(); e.preventDefault(); }
     if (e.repeat) return;
     if (e.code === 'KeyM') Sound.toggle();
+    if (e.code === 'KeyN') Music.toggle();
     if (mode === 'play' && (e.code === 'KeyP' || e.code === 'Escape')) setMode('pause');
     else if (mode === 'pause' && (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter')) setMode('play');
     else if (mode === 'levelup' && /Digit[1234]/.test(e.code)) choose(+e.code.slice(5) - 1);
@@ -1149,7 +1208,8 @@
     ctx.fillText('PAUSED', W / 2, y + h * 0.16);
     const bw = w * 0.7, bh = h * 0.17;
     button('RESUME', (W - bw) / 2, y + h * 0.34, bw, bh, () => setMode('play'));
-    button(Sound.muted ? 'SOUND: OFF' : 'SOUND: ON', (W - bw) / 2, y + h * 0.56, bw, bh, () => Sound.toggle(), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
+    button(Sound.muted ? 'SOUND: OFF' : 'SOUND: ON', (W - bw) / 2, y + h * 0.56, bw * 0.48, bh, () => Sound.toggle(), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.34 });
+    button(Music.on ? 'MUSIC: ON' : 'MUSIC: OFF', (W - bw) / 2 + bw * 0.52, y + h * 0.56, bw * 0.48, bh, () => Music.toggle(), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.34 });
     button('QUIT RUN', (W - bw) / 2, y + h * 0.78, bw, bh, () => { R.quit = true; finishRun(); setMode('over'); }, { col: '#ff5d73', dark: '#97283a', tc: '#fff' });
   }
 
@@ -1228,7 +1288,7 @@
       button('UPGRADES', bx3, by3, bw3 * 0.42 - 4, bh3, () => setMode('shop'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.32 });
       button('HEROES', bx3 + bw3 * 0.42 + 4, by3, bw3 * 0.32 - 8, bh3, () => { colScroll = 0; setMode('collect'); }, { col: '#3ff2d0', dark: '#0e6b62', tc: '#06302b', fs: 0.34 });
       const nAch = Object.keys(meta.ach).length;
-      button('🏆 ' + nAch + '/' + ACH.length, bx3 + bw3 * 0.74 + 4, by3, bw3 * 0.26 - 4,  bh3, () => { achScroll = 0; achNew = 0; setMode('awards'); }, { col: achNew ? '#ffd25a' : '#4b4f8a', dark: achNew ? '#a8631a' : '#2b2d55', tc: achNew ? '#2a1a05' : '#fff', fs: 0.36 });
+      const dr = dailyReady(); button((dr ? '! ' : '') + '🏆 ' + nAch + '/' + ACH.length, bx3 + bw3 * 0.74 + 4, by3, bw3 * 0.26 - 4,  bh3, () => { achScroll = 0; achNew = 0; awTab = dr || !achNew ? 0 : 1; setMode('awards'); }, { col: achNew || dr ? '#ffd25a' : '#4b4f8a', dark: achNew || dr ? '#a8631a' : '#2b2d55', tc: achNew || dr ? '#2a1a05' : '#fff', fs: 0.32 });
       font(Math.max(13, U * 2.6), 700); ctx.fillStyle = 'rgba(255,255,255,0.65)';
       { const d = dailyCheck(), gw = Math.min(W * 0.7, 320), gh = Math.max(38, bh * 0.7), gy = H * 0.62 - gh * 1.35;
         if (!d.claimed) button('🎁 DAILY GIFT  +' + d.amt, (W - gw) / 2, gy, gw, gh, claimDaily, { col: '#7cf06b', dark: '#2f8f3a', fs: 0.38 });
@@ -1240,7 +1300,7 @@
       if (A3D && window.Arena3D) { const gl = { auto: 'AUTO', low: 'LOW', med: 'MID', high: 'HIGH' }[window.Arena3D.gfx] || 'AUTO', gw = Math.max(130, U * 26); button('Graphics: ' + gl, W - pad - gw, H - pad - bs, gw, bs, () => { const Lq = ['auto', 'low', 'med', 'high']; window.Arena3D.setQ(Lq[(Lq.indexOf(window.Arena3D.gfx) + 1) % 4]); }, { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.36 }); }
     } else if (mode === 'awards') renderAwards(); else if (mode === 'collect') renderCollect(); else renderShop();
   }
-  let colTab = 0, colScroll = 0;
+  let colTab = 0, colScroll = 0, shopScroll = 0, awTab = 0;
   function colAct(it, isHero) {
     const own = isHero ? meta.heroes : meta.balls, st = own[it.id] || 0, sel = isHero ? meta.hero : meta.ball;
     if (!st) {
@@ -1292,8 +1352,29 @@
     button('BACK', x + w - bw - 14, by0, bw, bh, () => setMode('menu'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
   }
   function renderAwards() {
-    const w = Math.min(W * 0.94, 520), rowH = Math.max(34, Math.min(H * 0.07, 46)), vis = Math.max(4, Math.floor((H * 0.86 - rowH * 2.6) / rowH)), h = rowH * (vis + 2.6), { x, y } = panel(w, h);
-    font(rowH * 0.5, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd25a'; ctx.fillText('AWARDS  ' + Object.keys(meta.ach).length + '/' + ACH.length, W / 2, y + rowH * 0.7);
+    const w = Math.min(W * 0.94, 520), rowH = Math.max(34, Math.min(H * 0.07, 46)), vis = Math.max(5, Math.floor((H * 0.86 - rowH * 2.6) / rowH)), h = rowH * (vis + 2.6), { x, y } = panel(w, h);
+    const tw = Math.min(w * 0.36, 170), th = rowH * 0.8;
+    button('DAILY' + (dailyReady() ? ' •' : ''), x + 14, y + 10, tw, th, () => { awTab = 0; }, { col: awTab === 0 ? '#7cf06b' : '#4b4f8a', dark: awTab === 0 ? '#2f8f3a' : '#2b2d55', tc: awTab === 0 ? '#0a2a0a' : '#fff', fs: 0.4 });
+    button('AWARDS ' + Object.keys(meta.ach).length + '/' + ACH.length, x + 22 + tw, y + 10, tw, th, () => { awTab = 1; }, { col: awTab === 1 ? '#ffd25a' : '#4b4f8a', dark: awTab === 1 ? '#a8631a' : '#2b2d55', tc: awTab === 1 ? '#2a1a05' : '#fff', fs: 0.36 });
+    if (awTab === 0) {
+      const D = dailyTasks();
+      D.tasks.forEach((t, i) => {
+        const yy = y + rowH * 1.5 + i * rowH * 1.25, txt = DT.find(q => q[0] === t.k)[1].replace('{n}', t.n);
+        rr(x + 12, yy, w - 24, rowH * 1.1, 12); ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fill();
+        ctx.textAlign = 'left'; font(rowH * 0.34, 800); ctx.fillStyle = t.got ? '#7cf06b' : '#fff'; ctx.fillText((t.got ? '✓ ' : '') + txt, x + 26, yy + rowH * 0.36);
+        const pw = w * 0.45; rr(x + 26, yy + rowH * 0.66, pw, rowH * 0.2, rowH * 0.1); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
+        rr(x + 26, yy + rowH * 0.66, Math.max(rowH * 0.2, pw * t.p / t.n), rowH * 0.2, rowH * 0.1); ctx.fillStyle = '#4fd8ff'; ctx.fill();
+        font(rowH * 0.24, 700); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(t.p + '/' + t.n, x + 34 + pw, yy + rowH * 0.77);
+        const bw2 = Math.min(w * 0.26, 120), bh2 = rowH * 0.7, ready = !t.got && t.p >= t.n;
+        button(t.got ? '✓' : ready ? 'CLAIM' : '● ' + taskReward(), x + w - bw2 - 24, yy + rowH * 0.2, bw2, bh2, () => claimTask(i), { off: !ready, col: '#7cf06b', dark: '#2f8f3a', fs: 0.38 });
+      });
+      const cy = y + rowH * 1.5 + 3 * rowH * 1.25 + rowH * 0.2, all = D.tasks.every(t => t.got);
+      const cw = Math.min(w * 0.7, 300), chh = rowH * 0.85;
+      button(D.chest ? 'Chest opened — see you tomorrow!' : '🎁 DAILY CHEST  ● ' + taskReward() * 4, (W - cw) / 2, Math.min(cy, y + h - rowH * 2.2), cw, chh, claimChest, { off: D.chest || !all, fs: 0.34 });
+      const bw = Math.min(w * 0.3, 140), bh = rowH * 0.85;
+      button('BACK', x + w - bw - 16, y + h - bh - rowH * 0.3, bw, bh, () => setMode('menu'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
+      return;
+    }
     const maxS = Math.max(0, ACH.length - vis); achScroll = Math.max(0, Math.min(maxS, achScroll));
     for (let i = 0; i < vis && i + achScroll < ACH.length; i++) {
       const a = ACH[i + achScroll], got = !!meta.ach[a[0]], yy = y + rowH * 1.4 + i * rowH;
@@ -1308,27 +1389,33 @@
   }
 
   function renderShop() {
-    const w = Math.min(W * 0.92, 460), rowH = Math.min(H * 0.1, 74), h = rowH * (PERM.length + 1) + rowH * 2.4;
+    const w = Math.min(W * 0.92, 460), rowH = Math.max(46, Math.min(H * 0.085, 66)), visN = Math.max(4, Math.min(PERM.length + 1, Math.floor((H * 0.92) / rowH - 2.4))), h = rowH * visN + rowH * 2.4;
+    const allRows = PERM.length + 1; shopScroll = Math.max(0, Math.min(allRows - visN, shopScroll));
     const { x, y } = panel(w, h);
     font(rowH * 0.42, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
     ctx.fillText('UPGRADES', W / 2 - w * 0.12, y + rowH * 0.6);
     ctx.fillStyle = '#ffd25a'; font(rowH * 0.36, 900); ctx.textAlign = 'right'; ctx.fillText('● ' + meta.coins, x + w - 18, y + rowH * 0.6);
-    PERM.forEach((p, i) => {
+    PERM.forEach((p, i0) => {
+      const i = i0 - shopScroll; if (i < 0 || i >= visN) return;
       const yy = y + rowH * 1.2 + i * rowH, lv = meta.perm[p.id], maxed = lv >= p.max, cost = permCost(p, lv);
       ctx.textAlign = 'left'; font(rowH * 0.26, 800); ctx.fillStyle = '#fff'; ctx.fillText(p.name + '  ' + lv + '/' + p.max, x + 18, yy + rowH * 0.32);
       font(rowH * 0.2, 600); ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillText(p.desc, x + 18, yy + rowH * 0.64);
       const bw = Math.min(w * 0.3, 130), bh = rowH * 0.62;
       button(maxed ? 'MAX' : '● ' + cost, x + w - bw - 14, yy + (rowH - bh) / 2, bw, bh, () => {
-        if (meta.coins >= cost && !maxed) { meta.coins -= cost; meta.perm[p.id]++; saveMeta(); Sound.pick(); checkAch(); }
+        if (meta.coins >= cost && !maxed) { meta.coins -= cost; meta.perm[p.id]++; taskAdd('ups', 1); saveMeta(); Sound.pick(); checkAch(); }
       }, { off: maxed || meta.coins < cost, fs: 0.4 });
     });
-    { const yy = y + rowH * 1.2 + PERM.length * rowH, ok = ADS.canShow('shop_coins'), bw2 = Math.min(w * 0.3, 130), bh2 = rowH * 0.62;
+    if (PERM.length - shopScroll < visN) { const yy = y + rowH * 1.2 + (PERM.length - shopScroll) * rowH, ok = ADS.canShow('shop_coins'), bw2 = Math.min(w * 0.3, 130), bh2 = rowH * 0.62;
       ctx.textAlign = 'left'; font(rowH * 0.26, 800); ctx.fillStyle = '#c9b3ff'; ctx.fillText('Free coins', x + 18, yy + rowH * 0.32);
       font(rowH * 0.2, 600); ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillText('Watch a short video: +' + shopGift(), x + 18, yy + rowH * 0.64);
       button(ok ? '▶ +' + shopGift() : cdTxt('shop_coins'), x + w - bw2 - 14, yy + (rowH - bh2) / 2, bw2, bh2, shopCoins, { off: !ok, col: '#8a5aff', dark: '#4a2a9c', tc: '#fff', fs: 0.36 }); }
-    const bw = Math.min(w * 0.46, 220), bh = rowH * 0.75;
-    button('PLAY', W / 2 - bw * 0.95 - 6, y + h - bh - rowH * 0.3, bw * 0.95, bh, startRun);
-    button('BACK', W / 2 + 6, y + h - bh - rowH * 0.3, bw * 0.95, bh, () => setMode('menu'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
+    const bw = Math.min(w * 0.34, 170), bh = rowH * 0.75;
+    if (allRows > visN) {
+      button('▲', x + 14, y + h - bh - rowH * 0.3, bh * 1.2, bh, () => { shopScroll -= visN - 1; }, { off: shopScroll <= 0, col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
+      button('▼', x + 20 + bh * 1.2, y + h - bh - rowH * 0.3, bh * 1.2, bh, () => { shopScroll += visN - 1; }, { off: shopScroll >= allRows - visN, col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
+    }
+    if (w >= 440 || allRows <= visN) button('PLAY', x + w - bw * 2 - 20, y + h - bh - rowH * 0.3, bw, bh, startRun);
+    button('BACK', x + w - bw - 14, y + h - bh - rowH * 0.3, bw, bh, () => setMode('menu'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
   }
 
   // ---------- Loop ----------
@@ -1343,5 +1430,5 @@
   requestAnimationFrame((t) => { tPrev = t; frame(t); Platform.loadingStop(); });
 
   // test hooks (harmless in production)
-  window.__ff = { HEROES, BALLS, colAct, tryHero, stats: () => S, get runHero() { return runHero; }, ARENAS, ACH, checkAch, get ARN() { return ARN; }, get mode() { return mode; }, get R() { return R; }, get choices() { return choices; }, enemies, start: startRun, choose, meta, setMode, revive, doubleCoins, rerollChoices, claimDaily, doubleDaily, shopCoins, hurt: (d) => hurtPlayer(d), openLevelUp: () => { R.pending = 1; openLevelUp(); } };
+  window.__ff = { Music, dailyTasks, claimTask, claimChest, taskAdd, HEROES, BALLS, colAct, tryHero, stats: () => S, get runHero() { return runHero; }, ARENAS, ACH, checkAch, get ARN() { return ARN; }, get mode() { return mode; }, get R() { return R; }, get choices() { return choices; }, enemies, start: startRun, choose, meta, setMode, revive, doubleCoins, rerollChoices, claimDaily, doubleDaily, shopCoins, hurt: (d) => hurtPlayer(d), openLevelUp: () => { R.pending = 1; openLevelUp(); } };
 })();
