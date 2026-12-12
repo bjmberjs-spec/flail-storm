@@ -40,6 +40,24 @@
   };
   Platform.init();
 
+  // ---------- Rewarded ads (shared Ads module; all placements in one config) ----------
+  const ADS = window.Ads || { rewarded: () => Promise.resolve(false), interstitial: () => Promise.resolve(), canShow: () => false, cooldownLeft: () => 0, configure() {} };
+  ADS.configure({
+    placements: {
+      revive: { on: true, cooldownSec: 0, dailyLimit: 0 },          // second chance, 1 per run
+      coins_x2: { on: true, cooldownSec: 0, dailyLimit: 0 },        // double coins after a run
+      shop_coins: { on: true, cooldownSec: 300, dailyLimit: 12 },   // free coins in the upgrade shop
+      reroll: { on: true, cooldownSec: 0, dailyLimit: 0 },          // new power choices, 1 per run
+      daily_x2: { on: true, cooldownSec: 0, dailyLimit: 1 },        // daily gift x2
+      between_runs: { on: true }                                    // interstitial only on PLAY AGAIN
+    }
+  });
+  let note = null; // small message shown on any screen
+  const say = (text, col) => { note = { text, col: col || '#fff', until: performance.now() + 2600 }; };
+  ADS.onPause = () => { Platform.adMute = true; Sound.apply(); };
+  ADS.onResume = () => { Platform.adMute = false; Sound.apply(); };
+  ADS.onMessage = (m) => say(m, '#ffd25a');
+
   const store = {
     get(k, d) { try { const v = localStorage.getItem('flailstorm_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('flailstorm_' + k, JSON.stringify(v)); } catch (e) {} }
@@ -121,6 +139,14 @@
   const meta = Object.assign({ coins: 0, best: 0, bestKills: 0, runs: 0, wins: 0, perm: {} }, store.get('meta', {}));
   PERM.forEach(p => { if (!meta.perm[p.id]) meta.perm[p.id] = 0; });
   const saveMeta = () => store.set('meta', meta);
+  const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+  function dailyCheck() {
+    if (!meta.daily || meta.daily.day !== todayStr()) meta.daily = { day: todayStr(), claimed: false, doubled: false, amt: Math.min(400, 40 + meta.runs * 3 + meta.wins * 20) };
+    return meta.daily;
+  }
+  dailyCheck();
+  const permTotal = () => PERM.reduce((a, p) => a + (meta.perm[p.id] || 0), 0);
+  const shopGift = () => Math.min(600, 40 + permTotal() * 20);
 
   // ---------- Run upgrades ----------
   const UP = [
@@ -598,11 +624,12 @@
   }
   function finishRun() {
     const earned = Math.round(R.coins * S.coinMul + Math.floor(R.t / 10));
-    meta.coins += earned; R.earned = earned;
+    if (R.paid) meta.coins -= R.paid;
+    meta.coins += earned; R.earned = earned; R.paid = earned; R.doubled = false;
     R.newBest = R.t > meta.best;
     if (R.t > meta.best) meta.best = R.t;
     if (R.kills > meta.bestKills) meta.bestKills = R.kills;
-    if (R.bossDone) meta.wins++;
+    if (R.bossDone && !R.winCounted) { meta.wins++; R.winCounted = true; }
     saveMeta();
   }
   function gameOver() {
@@ -610,8 +637,38 @@
     setMode('over');
   }
   function retry() {
-    if (deaths % 2 === 0 && deaths > 0) Platform.midgame(() => startRun()); else startRun();
+    if (deaths >= 2) ADS.interstitial('between_runs').then(() => startRun()); else startRun();
   }
+  function revive() {
+    if (!R || R.revived || R.quit || mode !== 'over') return;
+    ADS.rewarded('revive').then(ok => {
+      if (!ok || !R || mode !== 'over') return;
+      R.revived = true;
+      if (R.paid) { meta.coins -= R.paid; R.paid = 0; R.earned = 0; saveMeta(); }
+      const P = R.P; P.hp = Math.round(P.maxHp * 0.6); P.inv = 3;
+      for (let i = enemies.act.length - 1; i >= 0; i--) { const e = enemies.act[i]; if (e.type === 'boss') continue; const d = Math.hypot(e.x - P.x, e.y - P.y); if (d < 420) { const k = (420 - d) + 200; e.x += (e.x - P.x) / (d || 1) * k; e.y += (e.y - P.y) / (d || 1) * k; } }
+      bullets.clear(); ring(P.x, P.y, 60, '#7cf06b', 0.7); burst(P.x, P.y, '#7cf06b', 30, 380, 0.7, 4);
+      Sound.level(); say('Second chance!', '#7cf06b'); setMode('play');
+    });
+  }
+  function doubleCoins() {
+    if (!R || R.doubled || !(R.earned > 0)) return;
+    ADS.rewarded('coins_x2').then(ok => { if (!ok || !R || R.doubled) return; R.doubled = true; meta.coins += R.earned; R.paid += R.earned; R.earned *= 2; saveMeta(); Sound.coin(); say('Coins doubled!', '#ffd25a'); });
+  }
+  function rerollChoices() {
+    if (!R || R.rerolled || mode !== 'levelup') return;
+    ADS.rewarded('reroll').then(ok => {
+      if (!ok || !R || mode !== 'levelup') return;
+      R.rerolled = true;
+      const old = choices.map(c => c.id), avail = UP.filter(u => R.up[u.id] < u.max), fresh = avail.filter(u => old.indexOf(u.id) < 0), pool = (fresh.length >= 3 ? fresh : avail).slice();
+      choices = []; while (choices.length < 4 && pool.length) choices.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+      Sound.level(); say('Fresh powers!', '#4fd8ff');
+    });
+  }
+  function claimDaily() { const d = dailyCheck(); if (d.claimed) return; d.claimed = true; meta.coins += d.amt; saveMeta(); Sound.coin(); say('Daily gift +' + d.amt + ' coins!', '#ffd25a'); }
+  function doubleDaily() { const d = dailyCheck(); if (!d.claimed || d.doubled) return; ADS.rewarded('daily_x2').then(ok => { if (!ok) return; d.doubled = true; meta.coins += d.amt; saveMeta(); Sound.coin(); say('Gift doubled! +' + d.amt, '#ffd25a'); }); }
+  function shopCoins() { ADS.rewarded('shop_coins').then(ok => { if (!ok) return; const a = shopGift(); meta.coins += a; saveMeta(); Sound.coin(); say('+' + a + ' coins!', '#ffd25a'); }); }
+  const cdTxt = (pl) => { const c = ADS.cooldownLeft(pl); return c > 0 ? Math.floor(c / 60) + ':' + String(c % 60).padStart(2, '0') : 'Later'; };
 
   // ---------- Input ----------
   const KEYMAP = { ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0], ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1] };
@@ -627,7 +684,7 @@
     if (e.code === 'KeyM') Sound.toggle();
     if (mode === 'play' && (e.code === 'KeyP' || e.code === 'Escape')) setMode('pause');
     else if (mode === 'pause' && (e.code === 'KeyP' || e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter')) setMode('play');
-    else if (mode === 'levelup' && /Digit[123]/.test(e.code)) choose(+e.code.slice(5) - 1);
+    else if (mode === 'levelup' && /Digit[1234]/.test(e.code)) choose(+e.code.slice(5) - 1);
     else if ((mode === 'menu') && (e.code === 'Space' || e.code === 'Enter')) startRun();
     else if (mode === 'over' && (e.code === 'Space' || e.code === 'Enter')) retry();
     else if (mode === 'win' && (e.code === 'Space' || e.code === 'Enter')) setMode('play');
@@ -792,7 +849,16 @@
   let A3D = null;
   function ensure3D() { if (A3D === null) { A3D = false; try { const c3 = document.getElementById('g3'); A3D = !!(c3 && window.Arena3D && !/[?&]flat/.test(location.search) && window.Arena3D.init(c3)); if (!A3D && c3) c3.style.display = 'none'; } catch (e) { A3D = false; } } return A3D; }
   function frame3D(o) { if (!ensure3D()) return false; try { return !!window.Arena3D.frame(o); } catch (e) { console.error(e); A3D = false; const c3 = document.getElementById('g3'); if (c3) c3.style.display = 'none'; return false; } }
-  function render() {
+  function drawNote() {
+    if (!note) return; const left = note.until - performance.now(); if (left <= 0) { note = null; return; }
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.globalAlpha = Math.min(1, left / 400);
+    font(Math.max(16, U * 3.6), 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(note.text).width + 40, th = Math.max(36, U * 7), ty = Math.max(14, U * 3);
+    rr(W / 2 - tw / 2, ty, tw, th, th / 2); ctx.fillStyle = 'rgba(20,14,50,0.9)'; ctx.fill();
+    ctx.fillStyle = note.col; ctx.fillText(note.text, W / 2, ty + th / 2 + 1); ctx.globalAlpha = 1;
+  }
+  function render() { render0(); drawNote(); }
+  function render0() {
     buttons = [];
     if (mode === 'menu' || mode === 'shop') { renderMenu(); return; }
     const P = R.P;
@@ -943,17 +1009,19 @@
 
   function renderLevelUp() {
     const portrait = H > W * 1.1;
-    const cw = portrait ? Math.min(W * 0.86, 380) : Math.min(W * 0.27, 250), ch = portrait ? Math.min(H * 0.17, 120) : Math.min(H * 0.5, 280);
-    const gap = Math.max(10, U * 2);
+    const cw0 = portrait ? Math.min(W * 0.86, 380) : Math.min(W * (choices.length > 3 ? 0.21 : 0.27), 250), cw = cw0, ch = portrait ? Math.min(H * 0.17, 120) : Math.min(H * 0.5, 280);
+    const gap = Math.max(10, U * 2), ch0 = ch;
     ctx.fillStyle = 'rgba(8,6,20,0.72)'; ctx.fillRect(0, 0, W, H);
-    const totalW = portrait ? cw : cw * 3 + gap * 2, totalH = portrait ? ch * 3 + gap * 2 : ch;
+    const nC = choices.length, chP = portrait && nC > 3 ? ch * 0.8 : ch;
+    const totalW = portrait ? cw : cw * nC + gap * (nC - 1), totalH = portrait ? chP * nC + gap * (nC - 1) : ch;
     const x0 = (W - totalW) / 2, y0 = (H - totalH) / 2 + U * 3;
     font(Math.max(24, U * 6), 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#4fd8ff';
     ctx.fillText('LEVEL UP!', W / 2, y0 - Math.max(30, U * 7));
     font(Math.max(13, U * 2.4), 700); ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.fillText('Choose a power', W / 2, y0 - Math.max(10, U * 2.6));
     choices.forEach((u, i) => {
-      const x = portrait ? x0 : x0 + i * (cw + gap), y = portrait ? y0 + i * (ch + gap) : y0;
+      const x = portrait ? x0 : x0 + i * (cw + gap), y = portrait ? y0 + i * (chP + gap) : y0;
+      const ch = portrait ? chP : ch0;
       buttons.push({ x, y, w: cw, h: ch, fn: () => choose(i) });
       rr(x, y, cw, ch, 18); ctx.fillStyle = '#2b2358'; ctx.fill(); ctx.strokeStyle = '#4fd8ff'; ctx.lineWidth = 2.5; ctx.stroke();
       const lv = R.up[u.id];
@@ -971,6 +1039,10 @@
         font(cw * 0.07, 800); ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillText('[' + (i + 1) + ']', x + cw / 2, y + ch * 0.95);
       }
     });
+    if (!R.rerolled && ADS.canShow('reroll')) {
+      const bw = Math.min(W * 0.7, 300), bh = Math.max(40, U * 8);
+      button('▶ NEW POWERS (4 cards)', (W - bw) / 2, Math.min(H - bh - 10, y0 + totalH + gap * 1.5), bw, bh, rerollChoices, { col: '#8a5aff', dark: '#4a2a9c', tc: '#fff', fs: 0.36 });
+    }
   }
 
   function renderPause() {
@@ -980,12 +1052,12 @@
     const bw = w * 0.7, bh = h * 0.17;
     button('RESUME', (W - bw) / 2, y + h * 0.34, bw, bh, () => setMode('play'));
     button(Sound.muted ? 'SOUND: OFF' : 'SOUND: ON', (W - bw) / 2, y + h * 0.56, bw, bh, () => Sound.toggle(), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
-    button('QUIT RUN', (W - bw) / 2, y + h * 0.78, bw, bh, () => { finishRun(); setMode('over'); }, { col: '#ff5d73', dark: '#97283a', tc: '#fff' });
+    button('QUIT RUN', (W - bw) / 2, y + h * 0.78, bw, bh, () => { R.quit = true; finishRun(); setMode('over'); }, { col: '#ff5d73', dark: '#97283a', tc: '#fff' });
   }
 
   function statLines(x, y, w, h) {
     const lines = [[R.newBest ? 'Survived (NEW BEST!)' : 'Survived', fmtT(R.t)], ['Monsters smashed', R.kills], ['Level reached', R.level], ['Coins earned', '+' + (R.earned || 0)]];
-    font(h * 0.055, 700);
+    font(Math.min(h * 0.055, w * 0.05), 700);
     lines.forEach((l, i) => {
       const yy = y + i * h * 0.085;
       ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(l[0], x + w * 0.1, yy);
@@ -993,13 +1065,19 @@
     });
   }
   function renderOver() {
-    const w = Math.min(W * 0.9, 400), h = Math.min(H * 0.8, 440), { x, y } = panel(w, h);
-    font(h * 0.09, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ff5d73';
-    ctx.fillText(R.bossDone ? 'RUN OVER' : 'YOU FELL', W / 2, y + h * 0.11);
-    statLines(x, y + h * 0.25, w, h);
-    const bw = w * 0.7, bh = h * 0.13;
-    button('PLAY AGAIN', (W - bw) / 2, y + h * 0.63, bw, bh, retry);
-    button('UPGRADES & MENU', (W - bw) / 2, y + h * 0.8, bw, bh, () => setMode('shop'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.34 });
+    const canRev = !R.revived && !R.quit && ADS.canShow('revive'), canX2 = !R.doubled && R.earned > 0 && ADS.canShow('coins_x2');
+    const extra = (canRev ? 1 : 0) + (canX2 ? 1 : 0);
+    const w = Math.min(W * 0.9, 400), h = Math.min(H * 0.92, 440 + extra * 70), { x, y } = panel(w, h);
+    const k = 440 / (440 + extra * 70);
+    font(h * 0.09 * k, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ff5d73';
+    ctx.fillText(R.bossDone ? 'RUN OVER' : 'YOU FELL', W / 2, y + h * 0.11 * k);
+    statLines(x, y + h * 0.25 * k, w, h * k);
+    const bw = w * 0.74, bh = h * 0.13 * k;
+    let yy = y + h * 0.6 * k;
+    if (canRev) { button('▶ SECOND CHANCE', (W - bw) / 2, yy, bw, bh, revive, { col: '#7cf06b', dark: '#2f8f3a', fs: 0.36 }); yy += bh * 1.3; }
+    if (canX2) { button('▶ x2 COINS  (+' + R.earned + ')', (W - bw) / 2, yy, bw, bh, doubleCoins, { col: '#8a5aff', dark: '#4a2a9c', tc: '#fff', fs: 0.36 }); yy += bh * 1.3; }
+    button('PLAY AGAIN', (W - bw) / 2, yy, bw, bh, retry); yy += bh * 1.3;
+    button('UPGRADES & MENU', (W - bw) / 2, yy, bw, bh, () => setMode('shop'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.34 });
   }
   function renderWin() {
     const w = Math.min(W * 0.9, 420), h = Math.min(H * 0.8, 400), { x, y } = panel(w, h);
@@ -1012,7 +1090,7 @@
     ctx.fillText('Time ' + fmtT(R.t) + '   ·   Kills ' + R.kills, W / 2, y + h * 0.4);
     const bw = w * 0.72, bh = h * 0.15;
     button('KEEP SMASHING', (W - bw) / 2, y + h * 0.52, bw, bh, () => setMode('play'));
-    button('CASH OUT', (W - bw) / 2, y + h * 0.74, bw, bh, () => { finishRun(); setMode('over'); }, { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
+    button('CASH OUT', (W - bw) / 2, y + h * 0.74, bw, bh, () => { R.quit = true; finishRun(); setMode('over'); }, { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
   }
 
   function renderMenu() {
@@ -1042,6 +1120,9 @@
       button('PLAY', (W - bw) / 2, H * 0.62, bw, bh, startRun, { fs: 0.5 });
       button('UPGRADES  ● ' + meta.coins, (W - bw) / 2, H * 0.62 + bh * 1.3, bw, bh * 0.85, () => setMode('shop'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff', fs: 0.4 });
       font(Math.max(13, U * 2.6), 700); ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      { const d = dailyCheck(), gw = Math.min(W * 0.7, 320), gh = Math.max(38, bh * 0.7), gy = H * 0.62 - gh * 1.35;
+        if (!d.claimed) button('🎁 DAILY GIFT  +' + d.amt, (W - gw) / 2, gy, gw, gh, claimDaily, { col: '#7cf06b', dark: '#2f8f3a', fs: 0.38 });
+        else if (!d.doubled && ADS.canShow('daily_x2')) button('▶ DOUBLE TODAY\'S GIFT  +' + d.amt, (W - gw) / 2, gy, gw, gh, doubleDaily, { col: '#8a5aff', dark: '#4a2a9c', tc: '#fff', fs: 0.34 }); }
       if (meta.best > 0) ctx.fillText('Best: ' + fmtT(meta.best) + '   ·   Most kills: ' + meta.bestKills + (meta.wins ? '   ·   Titans: ' + meta.wins : ''), W / 2, H * 0.62 + bh * 2.65);
       const bs = Math.max(36, U * 7.5), pad = Math.max(10, U * 2);
       iconBtn('sound', W - pad - bs, pad, bs, () => Sound.toggle());
@@ -1050,7 +1131,7 @@
   }
 
   function renderShop() {
-    const w = Math.min(W * 0.92, 460), rowH = Math.min(H * 0.1, 74), h = rowH * PERM.length + rowH * 2.4;
+    const w = Math.min(W * 0.92, 460), rowH = Math.min(H * 0.1, 74), h = rowH * (PERM.length + 1) + rowH * 2.4;
     const { x, y } = panel(w, h);
     font(rowH * 0.42, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
     ctx.fillText('UPGRADES', W / 2 - w * 0.12, y + rowH * 0.6);
@@ -1064,8 +1145,12 @@
         if (meta.coins >= cost && !maxed) { meta.coins -= cost; meta.perm[p.id]++; saveMeta(); Sound.pick(); }
       }, { off: maxed || meta.coins < cost, fs: 0.4 });
     });
-    const bw = Math.min(w * 0.6, 260), bh = rowH * 0.75;
-    button('PLAY', W / 2 - bw - 6, y + h - bh - rowH * 0.3, bw * 0.95, bh, startRun);
+    { const yy = y + rowH * 1.2 + PERM.length * rowH, ok = ADS.canShow('shop_coins'), bw2 = Math.min(w * 0.3, 130), bh2 = rowH * 0.62;
+      ctx.textAlign = 'left'; font(rowH * 0.26, 800); ctx.fillStyle = '#c9b3ff'; ctx.fillText('Free coins', x + 18, yy + rowH * 0.32);
+      font(rowH * 0.2, 600); ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillText('Watch a short video: +' + shopGift(), x + 18, yy + rowH * 0.64);
+      button(ok ? '▶ +' + shopGift() : cdTxt('shop_coins'), x + w - bw2 - 14, yy + (rowH - bh2) / 2, bw2, bh2, shopCoins, { off: !ok, col: '#8a5aff', dark: '#4a2a9c', tc: '#fff', fs: 0.36 }); }
+    const bw = Math.min(w * 0.46, 220), bh = rowH * 0.75;
+    button('PLAY', W / 2 - bw * 0.95 - 6, y + h - bh - rowH * 0.3, bw * 0.95, bh, startRun);
     button('BACK', W / 2 + 6, y + h - bh - rowH * 0.3, bw * 0.95, bh, () => setMode('menu'), { col: '#4b4f8a', dark: '#2b2d55', tc: '#fff' });
   }
 
@@ -1081,5 +1166,5 @@
   requestAnimationFrame((t) => { tPrev = t; frame(t); Platform.loadingStop(); });
 
   // test hooks (harmless in production)
-  window.__ff = { get mode() { return mode; }, get R() { return R; }, enemies, start: startRun, choose, meta, setMode };
+  window.__ff = { get mode() { return mode; }, get R() { return R; }, get choices() { return choices; }, enemies, start: startRun, choose, meta, setMode, revive, doubleCoins, rerollChoices, claimDaily, doubleDaily, shopCoins, hurt: (d) => hurtPlayer(d), openLevelUp: () => { R.pending = 1; openLevelUp(); } };
 })();
